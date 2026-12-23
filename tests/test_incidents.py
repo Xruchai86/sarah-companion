@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Incidents in the Companion: the list comes from the firewall (cmd incidents), working on them (status, note, handover) goes through the
 fixed command list with the firewall's own input rules; invalid input never reaches the firewall; a push about an incident opens the view."""
 import base64, json

@@ -1,1 +1,2 @@
-VERSION = "1.8.5"
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
+VERSION = "1.9.0"

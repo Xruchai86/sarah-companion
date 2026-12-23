@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """When does S.A.R.A.H. tap you on the shoulder?
 
   scan           a scan has FINISHED and found something (level watch or alert, at least the level you chose). A calm scan stays silent.

@@ -1,8 +1,9 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Analyzer mode: what the DECK on the firewall needs from Suricata's eve.json, delivered once a minute (os-scdeck feed.py, 0.62+),
 so the firewall no longer parses every line of eve.json itself.
 
   collect   after each stored batch the Analyzer pulls the few records the DECK uses out of the same batch file (DuckDB's JSON reader):
-            tls/http (name, version, fingerprint) and alerts
+            tls/http (name, version, fingerprint), explicit QUIC names and alerts
   sum up    records of an inside device with the same name, version and fingerprint become one record with a count ('_n');
             records of the firewall's own WAN address stay per connection - the firewall maps them to the inside device with pf's NAT table
   deliver   every 60 s through the fixed S.A.R.A.H. command `feed`; also when nothing happened (the firewall then knows the Analyzer is there).
@@ -23,10 +24,13 @@ BUF = 200000
 
 PICK_SQL = """
 SELECT j->>'timestamp', j->>'event_type', j->>'src_ip', TRY_CAST(j->>'src_port' AS INTEGER), j->>'dest_ip', TRY_CAST(j->>'dest_port' AS INTEGER), j->>'proto',
-       j->>'$.tls.sni', j->>'$.tls.version', j->>'$.tls.ja4', j->>'$.tls.ja3.hash', j->>'$.http.hostname',
+       CASE WHEN j->>'event_type' = 'quic' THEN j->>'$.quic.sni' ELSE j->>'$.tls.sni' END,
+       j->>'$.tls.version', j->>'$.tls.ja4', j->>'$.tls.ja3.hash', j->>'$.http.hostname',
        j->>'$.alert.signature', TRY_CAST(j->>'$.alert.signature_id' AS BIGINT), TRY_CAST(j->>'$.alert.severity' AS INTEGER), j->>'$.alert.action', j->>'$.alert.category'
 FROM (SELECT json AS j FROM read_json_objects(?, format='newline_delimited', ignore_errors=true))
-WHERE j->>'event_type' IN ('tls', 'http', 'alert')"""
+WHERE j->>'event_type' IN ('tls', 'http', 'alert')
+   OR (j->>'event_type' = 'quic' AND upper(j->>'proto') = 'UDP' AND json_type(j, '$.quic.sni') = 'VARCHAR'
+       AND length(j->>'$.quic.sni') BETWEEN 1 AND 254)"""
 
 
 def inside(ip):
@@ -82,6 +86,9 @@ class Feeder:
                 r['tls'] = {k: v for k, v in (('sni', sni), ('version', ver), ('ja4', ja4)) if v}
                 if ja3:
                     r['tls']['ja3'] = {'hash': ja3}
+            elif et == 'quic':
+                # Preserve the event type in the existing wire format. Older receivers ignore it.
+                r['quic'] = {'sni': sni}
             else:
                 r['http'] = {'hostname': hh} if hh else {}
             groups[key] = r
@@ -112,4 +119,7 @@ class Feeder:
 
     def run(self, opn, analyzer, stop):
         while not stop.wait(EVERY):
-            self.deliver(opn, 0 <= time.time() - analyzer.c.get('last', 0) < 600)
+            now = time.time()
+            # an empty delivery tells the firewall "no alerts": only when Suricata's lines come here at all (one within a day) - with
+            # only the firewall log or the proxy's log sent, the firewall has to read eve.json itself
+            self.deliver(opn, 0 <= now - analyzer.c.get('last', 0) < 600 and now - analyzer.c.get('last_eve', 0) < 86400)

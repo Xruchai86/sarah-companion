@@ -1,8 +1,11 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """S.A.R.A.H. Analyzer: receives the firewall's logs (syslog-ng of OPNsense, plugin os-scdeck 0.60+) and keeps them in DuckDB,
 so the firewall only sends and never evaluates (docs/ANALYZER-ENTWURF.md).
 
 Lines, one per event (written by analyzer.py on the firewall):
-  E <eve.json line>                     Suricata: alerts, TLS, HTTP, drops ...
+  E <eve.json line>                     Suricata: alerts, drops ... (os-scdeck 2.x: only policies with an IPS profile)
+  P <conn.log line>                     the proxy's connections, refused requests and virus finds (proxylog.py)
+  N <flows.log line>                    the applications the nDPI sensor recognised (proxylog.py)
   S <ISO time> <program> <message>      firewall log (filterlog), logins/audit
 
   receiver   TCP or TLS (own certificate, made here once; the firewall trusts exactly this one - syslog-ng 4.12 checks the certificate,
@@ -11,9 +14,11 @@ Lines, one per event (written by analyzer.py on the firewall):
   writer     batches every 2 s: Suricata lines through DuckDB's own JSON reader (fast), the rest in one insert
   retention  ANALYZER_DAYS (30) and ANALYZER_MAX_GB (20): hourly, the oldest data goes first
 Counters (received, written, dropped, bad lines) are shown in the app; the firewall shows its own (sent, waiting, dropped)."""
+import contextlib
 import datetime
 import hashlib
 import ipaddress
+import json
 import logging
 import os
 import queue
@@ -22,6 +27,8 @@ import socketserver
 import ssl
 import threading
 import time
+
+from . import proxylog
 
 log = logging.getLogger("sarah.analyzer")
 LINE_MAX = 256 * 1024
@@ -42,6 +49,9 @@ FROM (SELECT json AS j FROM read_json_objects(?, format='newline_delimited', ign
     ', '.join(c for c, _t, _e in EXTRA), ', '.join(e for _c, _t, e in EXTRA))
 
 
+# what only the rows of the proxy and nDPI have (proxylog.py), written directly - not derived from Suricata's JSON like EXTRA
+PLAIN = (('app', 'VARCHAR'), ('pol', 'VARCHAR'), ('reason', 'VARCHAR'))
+
 # hourly values (architecture phase 1, docs/ARCHITEKTUR-ZIELBILD.md): every complete hour of firewall and Suricata events is condensed
 # into who -> where, action, rule, count, bytes and kept ANALYZER_HOURLY_DAYS (default 400) - a year of overview at a small size; the
 # single rows stay ANALYZER_DAYS. Filled once an hour from complete hours only (rollup.upto), before raw rows are deleted.
@@ -51,9 +61,12 @@ FW_H_SQL = ('CREATE TABLE IF NOT EXISTS fw_h (h DOUBLE, iface VARCHAR, action VA
             'dport INTEGER, rid VARCHAR, n BIGINT, bytes BIGINT)')
 EVE_H_SQL = ('CREATE TABLE IF NOT EXISTS eve_h (h DOUBLE, type VARCHAR, src VARCHAR, dst VARCHAR, dport INTEGER, host VARCHAR, sig VARCHAR, '
              'sev TINYINT, action VARCHAR, cat VARCHAR, n BIGINT)')
+K2_EVERY = 60                 # seconds between two core 2 relabel runs (only when 'scdeck:<n>' lines wait)
+K2_WINDOW = 2 * 86400         # lines older than this are not looked at again (the firewall keeps only its last load states)
+K2_RID = "(rid LIKE 'scdeck:%' OR rid LIKE 'scdeck-in:%')"      # lines still carrying a number: head anchor, and the allows from outside
 ROLL_SQL = 'CREATE TABLE IF NOT EXISTS rollup (name VARCHAR PRIMARY KEY, upto DOUBLE)'
-ROLL = {'fw': ('fw_h', 'iface, action, dir, proto, src, dst, dport, rid', 'COUNT(*), SUM(len)'),
-        'eve': ('eve_h', 'type, src, dst, dport, host, sig, sev, action, cat', 'COUNT(*)')}
+ROLL = {'fw': ('fw_h', 'iface, action, dir, proto, src, dst, dport, rid', 'n, bytes', 'COUNT(*), SUM(len)'),
+        'eve': ('eve_h', 'type, src, dst, dport, host, sig, sev, action, cat, app, pol', 'n', 'COUNT(*)')}
 
 
 def addresses(spec):
@@ -111,13 +124,14 @@ class Analyzer:
         self.allow = addresses(env.get('ANALYZER_ALLOW') or default_allow)
         self.db_path = os.path.join(self.dir, 'logs.duckdb')
         self.q = queue.Queue(QUEUE_MAX)
-        self.c = {'received': 0, 'written': 0, 'dropped_queue': 0, 'dropped_long': 0, 'bad': 0, 'refused': 0, 'connections': 0, 'last': 0, 'senders': {}}
+        self.c = {'received': 0, 'written': 0, 'dropped_queue': 0, 'dropped_long': 0, 'bad': 0, 'refused': 0, 'connections': 0, 'last': 0, 'last_eve': 0, 'senders': {}}
         self.lock = threading.Lock()
         self.dblock = threading.Lock()
         self.stop_ev = threading.Event()
         self.server = None
         from .feeder import Feeder
         self.feeder = Feeder()
+        self.k2source = None                                       # main.py: () -> the firewall's rulemap answer (k2_relabel)
         import duckdb
         self.con = duckdb.connect(self.db_path)
         self.con.execute("SET threads = %d" % max(1, int(env.get('ANALYZER_THREADS', '2') or 2)))
@@ -132,6 +146,8 @@ class Analyzer:
         self.parse_fw = parse_filterlog
         self.migrate()
         self.compact()
+        r = self.con.execute("SELECT MAX(t) FROM eve WHERE type NOT IN ('proxy', 'ndpi', 'web', 'virus')").fetchone()[0]
+        self.c['last_eve'] = int(r or 0)                           # known again after a restart (feeder.run)
         self.cert = own_cert(os.path.join(self.dir, 'tls')) if self.tls else None
 
     # ------------------------------------------------------------ receiving
@@ -148,6 +164,8 @@ class Analyzer:
         with self.lock:
             self.c['received'] += 1
             self.c['last'] = int(time.time())
+            if line[:2] == b'E ':
+                self.c['last_eve'] = self.c['last']
             self.c['senders'][sender] = self.c['senders'].get(sender, 0) + 1
         try:
             self.q.put_nowait(line)
@@ -216,10 +234,15 @@ class Analyzer:
 
     # ------------------------------------------------------------ writing
     def flush(self, lines):
-        eve, sysrows, fwrows, bad = [], [], [], 0
+        eve, sysrows, fwrows, own, bad = [], [], [], [], 0
         for raw in lines:
             if raw.startswith(b'E '):
                 eve.append(raw[2:])
+            elif raw.startswith(b'P ') or raw.startswith(b'N '):
+                try:
+                    own += (proxylog.proxy_rows if raw[:1] == b'P' else proxylog.flow_rows)(raw[2:].decode('utf-8', 'replace'))
+                except (ValueError, TypeError, OverflowError):
+                    bad += 1
             elif raw.startswith(b'S '):
                 p = raw[2:].decode('utf-8', 'replace').split(' ', 2)
                 if len(p) == 3:
@@ -243,7 +266,8 @@ class Analyzer:
                 with open(path, 'wb') as f:
                     f.write(b'\n'.join(eve) + b'\n')
                 before = self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0]
-                self.con.execute(EVE_SQL, [path])
+                with self.late('eve'):
+                    self.con.execute(EVE_SQL, [path])
                 if self.feeder:
                     try:
                         self.feeder.pick(self.con, path)               # what the DECK on the firewall needs (Analyzer mode)
@@ -253,18 +277,62 @@ class Analyzer:
                 written += n
                 bad += len(eve) - n
                 os.remove(path)
+            if own:
+                with self.late('eve'):
+                    n = self.insert('eve', proxylog.COLS, [[r.get(c) for c in proxylog.COLS] for r in own])
+                written += n
+                bad += len(own) - n
             if sysrows:
-                self.con.executemany('INSERT INTO sys VALUES (?, ?, ?)', sysrows)
-                written += len(sysrows)
+                n = self.insert('sys', None, sysrows)
+                written += n
+                bad += len(sysrows) - n
             if fwrows:
-                self.con.executemany('INSERT INTO fw VALUES (%s)' % ', '.join('?' * 14), fwrows)
-                written += len(fwrows)
+                with self.late('fw'):
+                    n = self.insert('fw', None, fwrows)
+                written += n
+                bad += len(fwrows) - n
         with self.lock:
             self.c['written'] += written
             self.c['bad'] += bad
 
+    @contextlib.contextmanager
+    def late(self, src):
+        """around an insert into eve or fw (caller holds dblock): rows of hours that are condensed already are added to the hourly values, too.
+        They come when the firewall delivers its disk buffer, and when it starts sending the proxy's log (up to seven days at once)."""
+        dst, keys, vals, agg = ROLL[src]
+        self.con.execute('BEGIN')
+        try:
+            last = self.con.execute('SELECT COALESCE(MAX(rowid), -1) FROM %s' % src).fetchone()[0]
+            yield
+            upto = self.con.execute('SELECT upto FROM rollup WHERE name = ?', [src]).fetchone()
+            if upto:
+                self.con.execute('INSERT INTO %s (h, %s, %s) SELECT floor(t / 3600) * 3600, %s, %s FROM %s WHERE rowid > ? AND t < ? GROUP BY ALL' % (dst, keys, vals, keys, agg, src),
+                                 [last, upto[0]])
+            self.con.execute('COMMIT')
+        except BaseException:
+            self.con.execute('ROLLBACK')
+            raise
+
+    def insert(self, table, cols, rows):
+        """rows into a table through a JSON file, the way eve.json's lines go in (caller holds dblock) -> rows written. executemany takes about
+        2.6 ms a row in DuckDB: 380 rows a second at most, with the views waiting for the lock all the while."""
+        info = [(r[1], r[2]) for r in self.con.execute("PRAGMA table_info('%s')" % table).fetchall()]
+        typ = dict(info)
+        cols = list(cols or [c for c, _t in info])
+        path = os.path.join(self.dir, 'rows.ndjson')
+        with open(path, 'w', encoding='utf-8', errors='replace', newline='\n') as f:
+            for r in rows:                                       # NUL and lone surrogates are valid in JSON but not in a VARCHAR
+                f.write(json.dumps({c: v.replace('\0', '') if isinstance(v, str) else v for c, v in zip(cols, r)}, ensure_ascii=False) + '\n')
+        try:
+            names = ', '.join('"%s"' % c for c in cols)
+            spec = ', '.join('"%s": \'%s\'' % (c, typ[c].replace('JSON', 'VARCHAR')) for c in cols)    # JSON: text that is parsed on insert
+            return self.con.execute("INSERT INTO %s (%s) SELECT %s FROM read_json(?, format='newline_delimited', columns={%s}, ignore_errors=true, "
+                                    "maximum_object_size=16777216)" % (table, names, names, spec), [path]).fetchone()[0]
+        finally:
+            os.remove(path)
+
     def writer(self):
-        last_clean = 0
+        last_clean = last_k2 = 0
         while not self.stop_ev.is_set():
             lines, end = [], time.time() + BATCH_SECONDS
             while time.time() < end and len(lines) < 50000:
@@ -279,6 +347,12 @@ class Analyzer:
                     log.exception("analyzer: batch not written")
                     with self.lock:
                         self.c['bad'] += len(lines)
+            if self.k2source and time.time() - last_k2 > K2_EVERY:
+                last_k2 = time.time()
+                try:
+                    self.k2_relabel()
+                except Exception:
+                    log.exception("analyzer: core 2 lines not relabelled")
             if time.time() - last_clean > 3600:
                 last_clean = time.time()
                 try:
@@ -286,19 +360,54 @@ class Analyzer:
                 except Exception:
                     log.exception("analyzer: clean-up failed")
 
+    def k2_relabel(self, now=None):
+        """os-scdeck 1.89.7 policy core 2: a rule inside the anchor logs as 'scdeck:<n>', and pf numbers the anchor anew on every
+        load (the allows from outside log as 'scdeck-in:<n>', an anchor of their own) - a stored number would name today's policy for a line of last week. Lines (and complete hours) are rewritten to the
+        label that was valid when they were written ('K2:<policy>'), with the firewall's recorded load states; what is newer than
+        the firewall's answer or older than its oldest state keeps its number. Asks the firewall only while such lines wait."""
+        now = now or time.time()
+        with self.dblock:
+            n = self.con.execute("SELECT COUNT(*) FROM fw WHERE " + K2_RID + " AND t > ?", [now - K2_WINDOW]).fetchone()[0]
+        if not n:
+            return 0
+        return self.k2_apply(self.k2source() or {})
+
+    def k2_apply(self, m):
+        """m = sarah.py rulemap: {'k2': [{'t', 'rules': {'scdeck:<n>': label}}], 'now': firewall time} -> rows rewritten"""
+        sts = sorted((x for x in m.get('k2') or [] if isinstance(x, dict) and isinstance(x.get('t'), (int, float))), key=lambda x: x['t'])
+        upto = float(m.get('now') or 0)
+        rows = []
+        for i, st in enumerate(sts):
+            hi = min(sts[i + 1]['t'] if i + 1 < len(sts) else upto, upto)
+            for rid, lab in (st.get('rules') or {}).items():
+                if isinstance(rid, str) and rid.startswith(('scdeck:', 'scdeck-in:')) and isinstance(lab, str) and lab.startswith('K2:') and st['t'] < hi:
+                    rows.append((rid, lab[:64], float(st['t']), float(hi)))
+        if not rows:
+            return 0
+        done = 0
+        with self.dblock:
+            self.con.execute('CREATE TEMP TABLE IF NOT EXISTS k2map (rid VARCHAR, lab VARCHAR, lo DOUBLE, hi DOUBLE)')
+            self.con.execute('DELETE FROM k2map')
+            self.con.executemany('INSERT INTO k2map VALUES (?, ?, ?, ?)', rows)
+            for table, col, width in (('fw', 't', 0), ('fw_h', 'h', 3600)):          # an hour only when it lies in one state
+                done += self.con.execute('UPDATE %s SET rid = k2map.lab FROM k2map WHERE %s.rid = k2map.rid AND %s.%s >= k2map.lo '
+                                         'AND %s.%s + %d <= k2map.hi' % (table, table, table, col, table, col, width)).fetchone()[0]
+            self.con.execute('DELETE FROM k2map')
+        return done
+
     def rollup(self, now=None):
         """complete hours of fw and eve into fw_h / eve_h (each hour once: rollup.upto) -> rows written"""
         now = now or time.time()
         end = int(now // 3600) * 3600                              # the running hour is not complete yet
         done = 0
         with self.dblock:
-            for src, (dst, keys, agg) in ROLL.items():
+            for src, (dst, keys, vals, agg) in ROLL.items():
                 r = self.con.execute('SELECT upto FROM rollup WHERE name = ?', [src]).fetchone()
                 start = r[0] if r else self.con.execute('SELECT floor(MIN(t) / 3600) * 3600 FROM %s' % src).fetchone()[0]
                 if start is None or start >= end:
                     continue
                 before = self.con.execute('SELECT COUNT(*) FROM %s' % dst).fetchone()[0]
-                self.con.execute('INSERT INTO %s SELECT floor(t / 3600) * 3600, %s, %s FROM %s WHERE t >= ? AND t < ? GROUP BY ALL' % (dst, keys, agg, src),
+                self.con.execute('INSERT INTO %s (h, %s, %s) SELECT floor(t / 3600) * 3600, %s, %s FROM %s WHERE t >= ? AND t < ? GROUP BY ALL' % (dst, keys, vals, keys, agg, src),
                                  [start, end])
                 done += self.con.execute('SELECT COUNT(*) FROM %s' % dst).fetchone()[0] - before
                 self.con.execute('INSERT OR REPLACE INTO rollup VALUES (?, ?)', [src, end])
@@ -375,6 +484,9 @@ class Analyzer:
         new = [c for c in EXTRA if c[0] not in have]
         for c, typ, _e in new:
             self.con.execute('ALTER TABLE eve ADD COLUMN %s %s' % (c, typ))
+        for tb, cols in (('eve', PLAIN), ('eve_h', PLAIN[:2])):    # 1.9.0: rows of the proxy and nDPI; old rows stay without
+            for c, typ in cols:
+                self.con.execute('ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s' % (tb, c, typ))
         if new:
             self.con.execute('UPDATE eve SET %s WHERE raw IS NOT NULL' % ', '.join('%s = %s' % (c, e.replace('j->>', 'raw->>')) for c, _t, e in EXTRA))
         rows = self.con.execute("SELECT rowid, t, msg FROM sys WHERE program = 'filterlog'").fetchall()
@@ -404,8 +516,10 @@ class Analyzer:
         with self.dblock:
             rows = {tb: self.con.execute('SELECT COUNT(*), MIN(t), MAX(t) FROM %s' % tb).fetchone() for tb in ('eve', 'sys', 'fw')}
             rows.update({tb: self.con.execute('SELECT COUNT(*), MIN(h), MAX(h) FROM %s' % tb).fetchone() for tb in ('fw_h', 'eve_h')})
+            own = self.con.execute("SELECT COUNT(*), MAX(t) FROM eve WHERE type IN ('proxy', 'ndpi', 'web', 'virus')").fetchone()
         pem = self.cert_pem()
-        return {'port': self.port, 'tls': self.tls, 'allow': [str(n) for n in self.allow], 'days': self.days, 'max_gb': round(self.max_bytes / 1024 ** 3, 1),
+        return {'proxy': {'rows': own[0], 'last': int(own[1]) if own[1] else None},
+                'port': self.port, 'tls': self.tls, 'allow': [str(n) for n in self.allow], 'days': self.days, 'max_gb': round(self.max_bytes / 1024 ** 3, 1),
                 'raw_days': self.raw_days, 'hourly_days': self.hourly_days,
                 'bytes': self.size(), 'queue': self.q.qsize(), 'counters': c, 'feed': dict(self.feeder.c),
                 'tables': {tb: {'rows': r[0], 'first': int(r[1]) if r[1] else None, 'last': int(r[2]) if r[2] else None} for tb, r in rows.items()},

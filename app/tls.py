@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """HTTPS with the certificate your OPNsense renews by ACME.
 
 OPNsense's ACME plugin ("Services > ACME Client > Automations > Upload certificate via SFTP") puts after every renewal

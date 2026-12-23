@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """The pieces that have to agree with each other so that "push in GitHub Desktop, then install in Unraid" works:
 the Unraid template, the GitHub Actions workflow that builds the image, the Dockerfile, the compose file and the app's own environment variables."""
 import os, re, xml.etree.ElementTree as ET

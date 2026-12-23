@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Answers of /api/scdeck/stats/protect shaped like os-scdeck 0.79 gives them (protect.status(), protect.plan(), idspol.plan(), divert.status()):
 two inner zones (LAN with Suricata, IoT under Zenarmor), the WAN, Divert active with one rule pf did not load, DECK policies at level
 standard (still loading), a profile applied on LAN."""

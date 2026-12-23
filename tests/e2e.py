@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """End-to-end test in a real browser (Chromium via Playwright) against the real server and the stand-in firewall.
 Needs tests/devserver.py running (it prints its two ports on the first line of the log passed as argv[1])."""
 import json, os, sys, time, urllib.request

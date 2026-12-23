@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """HTTPS with the certificate the OPNsense ACME client uploads by SFTP: found, checked, served, renewed without a restart, a broken upload
 never replaces a working certificate, and the first certificate switches a running HTTP server to HTTPS. Real TLS, real server."""
 import datetime, os, socket, ssl, threading, time, urllib.request

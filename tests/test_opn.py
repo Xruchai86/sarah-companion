@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """The client for the firewall: certificate pinning (trust on first use), errors with clear causes, the fixed command list."""
 import pytest
 from app.opn import Opn, OpnError, PinMismatch, check_command

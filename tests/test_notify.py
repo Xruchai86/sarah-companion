@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """When S.A.R.A.H. pushes - and when she stays quiet."""
 import copy, json, time
 import pytest

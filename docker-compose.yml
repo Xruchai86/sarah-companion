@@ -28,9 +28,9 @@ services:
       # ANALYZER_PORT: "0"                          # 0 = no Analyzer
       # OPNSENSE_VERIFY: "pin"                      # pin (default, self-signed ok) | system (certificate from a real CA)
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      test: ["CMD", "python", "-m", "app.healthcheck"]      # HTTPS (certificate in /data/tls) or HTTP
       interval: 30s
-      timeout: 5s
+      timeout: 8s
       retries: 3
     security_opt:
       - no-new-privileges:true

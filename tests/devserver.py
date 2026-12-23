@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Starts the app against the fake firewall for the browser tests, plus a small control port to change what the 'firewall' says.
 Prints one JSON line with both ports. Test use only (PUSH_ALLOW_ANY is off; the control port listens on 127.0.0.1)."""
 import json, os, sys, tempfile, threading, copy, time

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Starts the app the way the container does (python -m app, configuration only through environment variables) and walks through it once."""
 import http.cookiejar, json, os, signal, stat, subprocess, sys, tempfile, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

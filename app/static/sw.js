@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
 /* S.A.R.A.H. Companion - service worker: opens offline (the app shell), shows push messages, and takes you to the right page when you tap one.
    It never caches /api: what the firewall says is always asked fresh. */
 var V = "sarah-v1", SHELL = ["/", "/app.css", "/app.js", "/sarah.js", "/manifest.webmanifest", "/icon-192.png"];

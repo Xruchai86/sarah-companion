@@ -5,7 +5,7 @@ Die Web-App für die KI-Wächterin deiner Firewall. Auf dem Handy und am Desktop
 - **Kern** – derselbe Kern wie in OPNsense, mit Lage, Fakten und dem Verlauf der letzten Analysen. „Jetzt analysieren“ per Fingertipp.
 - **Aufträge** – gib ihr Aufgaben: *„Prüfe, warum das Gerät kamera-hof Probleme macht“*. Auch per Sprache. Sie antwortet mit dem, was sie in den Daten findet, und bietet Maßnahmen an, die **du** bestätigst.
 - **Befunde** – ihre Untersuchungen (was sie sich angesehen hat, Urteil, Plan) und ihre Verbesserungsvorschläge. Ein Gerät kannst du selbst untersuchen lassen.
-- **Monitor** – die Protokolle der Firewall wie in Panorama oder FortiAnalyzer: Bedrohungen, Anwendungen (TLS/HTTP), Firewall-Verkehr, System. Zeitraum, Suche, Filter per Antippen eines Werts („ohne“ schließt aus), Verlauf und Top-Listen, Details mit Rohdaten, CSV. Braucht den Analyzer (5b).
+- **Monitor** – die Protokolle der Firewall wie in Panorama oder FortiAnalyzer: Bedrohungen mit Virenfunden, Anwendungen (je Gerät und jede Verbindung mit Regel und Grund), Firewall-Verkehr, System. Zeitraum, Suche, Filter per Antippen eines Werts („ohne“ schließt aus), Verlauf und Top-Listen, Details mit Rohdaten, CSV. Braucht den Analyzer (5b).
 - **Vorfälle** – wie im DECK: Risikowert, Quellen, Zeitverlauf, „Warum dieser Wert“; Status setzen, Notizen, an S.A.R.A.H. übergeben. Eine Meldung über einen Vorfall öffnet direkt diese Ansicht.
 - **Aktionen** – was sie getan hat, mit Probezeit und **Veto**. Dazu der **Not-Aus**.
 - **Meldungen** – nach einem Scan, der nicht ruhig ist; bei einem Vorfall; wenn sie selbst gehandelt hat; wenn etwas auf dich wartet; wenn die Firewall nicht erreichbar ist. **Ein ruhiger Scan meldet sich nie.** Mit Ruhezeiten.
@@ -60,6 +60,14 @@ Die Tests laufen vor jedem Bau; ein Fehler darin stoppt die Veröffentlichung, e
 **Ohne GitHub (lokal, z. B. Docker Compose):** `docker-compose.yml` zieht dasselbe Image. Zum lokalen Bauen die Zeile `# build: .` statt `image:` einschalten und `docker compose up -d --build`.
 
 Beim **ersten Kontakt** merkt sich der Container den SHA-256-Fingerabdruck des Zertifikats der Firewall (selbst signiert ist in Ordnung). Ändert sich das Zertifikat später, sendet er **nichts mehr**, bis du unter *Mehr › Verbindung* mit deinem Passwort bestätigst. Hast du ein Zertifikat einer echten Zertifizierungsstelle: `OPNSENSE_VERIFY=system`.
+
+### Aktualisieren
+
+1. Den Ordner `/mnt/user/appdata/sarah-companion` sichern (Container dafür kurz stoppen).
+2. In GitHub Desktop **Fetch / Pull**, dann den Inhalt des neuen Ordners in das Repository kopieren (ersetzen), Commit, **Push**.
+3. Auf github.com unter **Actions** warten, bis der Lauf grün ist, dann in Unraid **Aktualisieren**.
+
+Die Datenbank stellt sich beim ersten Start selbst um, geprüft mit einer Datenbank aus 1.8.5. Zurück auf eine ältere Version nur mit der Sicherung aus Schritt 1.
 
 ## 3. HTTPS mit dem Zertifikat deiner OPNsense (ACME)
 
@@ -208,14 +216,19 @@ Beim ersten Start meldet sie nichts Altes (nur ab jetzt). In den **Ruhezeiten** 
 
 ## 5b. Analyzer: die Protokolle der Firewall (ab 1.2.0, Plugin ab 0.60)
 
-Damit die OPNsense nicht selbst auswerten muss, schickt sie ihre Protokolle hierher: Suricata (Alarme, TLS, HTTP), das Firewall-Protokoll und
-Anmeldungen. Gesendet wird von **syslog-ng der OPNsense** (kein Python, kaum Last), verschlüsselt mit TLS, gespeichert in DuckDB unter `/data/analyzer`.
+Damit die OPNsense nicht selbst auswerten muss, schickt sie ihre Protokolle hierher: Suricata (Alarme), Proxy und nDPI (Anwendungen,
+Sperren, Virenfunde), das Firewall-Protokoll und Anmeldungen. Gesendet wird von **syslog-ng der OPNsense** (kein Python, kaum Last), verschlüsselt mit TLS, gespeichert in DuckDB unter `/data/analyzer`.
 
 1. Port **6514** am Container freigeben (Unraid-Vorlage: „Analyzer-Port“).
 2. In der App unter **Mehr › Analyzer** das Zertifikat aufklappen und kopieren (der Container stellt es beim ersten Start selbst aus).
 3. In OPNsense **DECK › Einstellungen › Analyzer**: Adresse des Unraid-Servers, Port 6514, TLS, das Zertifikat einfügen, speichern.
 4. Unter **Mehr › Analyzer** steigen „empfangen“ und „geschrieben“. In OPNsense zeigt der Reiter, was übergeben, wartend und verworfen ist.
 
+- **Anwendungen, Regeln und Virenfunde** (ab 1.9.0, Plugin nach 2.0.29): Im DECK unter Einstellungen › Analyzer den Haken
+  **„Anwendungen (Proxy, nDPI)“** setzen und speichern. Bei einer bestehenden Einrichtung ist er zuerst aus. Ohne ihn zeigt „Anwendungen › Je Gerät“
+  trotzdem alles, „Verbindungen“ bleibt leer und sagt, warum. Suricata sieht seit Plugin 2.0 nur noch Richtlinien mit IPS-Profil.
+- Die Firewall behält ihr Verbindungsprotokoll höchstens 7 Tage. Hier bleiben die Zeilen `ANALYZER_DAYS` (30 Tage) und Stundenwerte 400 Tage. Wer das
+  nicht möchte, stellt `ANALYZER_DAYS` und `ANALYZER_HOURLY_DAYS` kleiner (in Unraid beide als Variable selbst hinzufügen, falls sie fehlen).
 - Senden darf nur die Firewall aus `OPNSENSE_URL` (oder wer in `ANALYZER_ALLOW` steht).
 - Die Firewall vertraut **genau diesem** Zertifikat; ein anderes lehnt sie ab.
 - Aufbewahrung: `ANALYZER_DAYS` (30 Tage) und `ANALYZER_MAX_GB` (20 GB), die ältesten Tage gehen zuerst.
@@ -225,7 +238,7 @@ Anmeldungen. Gesendet wird von **syslog-ng der OPNsense** (kein Python, kaum Las
   Antwort, der Container wartet auf Ollama. Die Ollama-Adresse kommt aus den S.A.R.A.H.-Einstellungen der Firewall; der Container muss sie
   erreichen. Cloud-Modelle fragt weiter die Firewall (ihre Schlüssel bleiben dort). `SARAH_RUNNER=0` schaltet es ab.
 - **Analyzer-Modus** (ab 1.4.0, Plugin ab 0.62): Jede Minute liefert der Analyzer der Firewall die fertig zerlegten Datensätze, die das DECK braucht
-  (TLS/HTTP je Gerät, Alarme). Die Firewall liest eve.json dann nicht mehr selbst. Kommt 10 Minuten lang keine Lieferung, liest sie wieder selbst.
+  (Alarme; bei Plugins vor 2.0.28 auch TLS/HTTP je Gerät). Die Firewall liest eve.json dann nicht mehr selbst. Kommt 10 Minuten lang keine Lieferung, liest sie wieder selbst.
   Unter **Mehr › Analyzer** steht, wann zuletzt geliefert wurde; im DECK unter Einstellungen › Analyzer „ANALYZER-MODUS“.
 
 ## 6. Sicherheit
@@ -269,6 +282,6 @@ Geprüft: Analyzer-Empfang über TLS mit echter DuckDB (Absender-Prüfung, zu la
 ## 9. Ehrliche Grenzen
 
 - **Nicht gegen deine echte Firewall und nicht auf einem echten Handy getestet.** Die Firewall ist nachgebaut (Formen aus dem Quelltext des Plugins), Push-Dienste von Google/Mozilla/Apple sind nachgebaut. Ob eine Nachricht bei deinem Gerät ankommt, zeigt erst dein *Test*-Knopf.
-- Das Docker-Image selbst (`docker build`) konnte hier nicht gebaut werden (kein Docker in der Umgebung). Nachgestellt und geprüft habe ich die Schritte des Dockerfiles in einer frischen Umgebung (genau derselbe `pip install`, nur der Ordner `app`, Start mit `python -m app`, alle Dateien werden ausgeliefert) und den Test-Job des Workflows (107 Tests). Der Lauf auf GitHub selbst ist nicht geprüft.
+- Das Docker-Image baut hier mit buildah aus demselben Dockerfile (ab 1.9.0) und startet. Mit Docker selbst baut es erst GitHub. Nachgestellt und geprüft habe ich die Schritte des Dockerfiles in einer frischen Umgebung (genau derselbe `pip install`, nur der Ordner `app`, Start mit `python -m app`, alle Dateien werden ausgeliefert) und den Test-Job des Workflows (191 Tests). Der Lauf auf GitHub selbst ist nicht geprüft.
 - Einstellungen von S.A.R.A.H. (Autonomie, Modell) änderst du weiterhin in der Firewall; die App zeigt sie nur.
 - Gerätenamen zeigt die App nur für Adressen, die in Vorschlägen, Protokoll oder der Untersuchungs-Warteschlange vorkommen (die Firewall liefert sie mit, ab Plugin 0.31); der App-Zugang ist bewusst auf die S.A.R.A.H.-Schnittstelle begrenzt und liest keine Geräteliste. Ohne Namen steht die Adresse da.

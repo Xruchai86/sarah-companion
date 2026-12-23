@@ -1,8 +1,10 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Monitoring over the Analyzer's logs, like the Monitor tab of Palo Alto Panorama / Log View of FortiAnalyzer.
 
 Log types (each a fixed SQL source, columns from a fixed list - nothing from the browser ever becomes SQL text):
-  threat    Suricata alerts (and drops)                   eve, type alert/drop
-  app       applications: TLS names, HTTP hosts            eve, type tls/http
+  threat    Suricata alerts and drops, virus finds         eve, type alert/drop/virus
+  app       applications: connections of the proxy, flows   eve, type proxy/ndpi/web (proxylog.py); tls/http of Suricata from
+            of the nDPI sensor, refused web requests        firewalls before os-scdeck 2.x and from the time before
   traffic   firewall log (filterlog, parsed on arrival)    fw
   system    logins, changes (audit)                        sys
 Filters: time range, free text, and field filters (src, dst, port, action, sev, proto, iface, host, rule, program); a value in the table
@@ -38,7 +40,10 @@ def parse_filterlog(msg):
     def num(k):
         v = r.get(k, '')
         return int(v) if v.isdigit() else None
-    return {'rid': r.get('rid', '')[:64], 'iface': r.get('interface', '')[:32], 'action': r['action'], 'dir': r.get('dir', '')[:8], 'ipv': num('ipversion'),
+    # a rule inside an anchor is logged without its label ("1,671,scdeck,0,..."): '<anchor>:<subrulenr>' names it - the DECK's
+    # rulemap resolves it to the policy core 2 policy (k2logmap); "0" would put every anchor hit on one rule
+    rid = ('%s:%s' % (r['anchorname'], r['subrulenr']) if r.get('anchorname') and r.get('subrulenr', '').isdigit() else r.get('rid', ''))[:64]
+    return {'rid': rid, 'iface': r.get('interface', '')[:32], 'action': r['action'], 'dir': r.get('dir', '')[:8], 'ipv': num('ipversion'),
             'proto': (r.get('protoname') or '').lower()[:16], 'src': r.get('src', '')[:45], 'sport': num('srcport'), 'dst': r.get('dst', '')[:45],
             'dport': num('dstport'), 'len': num('length'), 'rulenr': num('rulenr')}
 
@@ -48,14 +53,14 @@ FW_COLS = ('t', 'rid', 'iface', 'action', 'dir', 'ipv', 'proto', 'src', 'sport',
 
 # per log type: FROM, fixed WHERE, the columns shown, the filterable fields (name -> SQL expression), the text searched by q
 TYPES = {
-    'threat': {'from': 'eve', 'where': "type IN ('alert', 'drop')",
+    'threat': {'from': 'eve', 'where': "type IN ('alert', 'drop', 'virus')",
                'cols': {'t': 't', 'sev': 'sev', 'action': 'action', 'src': 'src', 'sport': 'sport', 'dst': 'dst', 'dport': 'dport', 'proto': 'proto', 'sig': 'sig',
-                        'cat': 'cat', 'sid': 'sid'},
-               'text': "COALESCE(sig, '') || ' ' || COALESCE(cat, '')"},
-    'app': {'from': 'eve', 'where': "type IN ('tls', 'http')",
-            'cols': {'t': 't', 'type': 'type', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'host': 'host', 'version': 'tls_ver',
-                     'ja4': 'ja4', 'url': 'url', 'agent': 'agent'},
-            'text': "COALESCE(host, '') || ' ' || COALESCE(url, '')"},
+                        'cat': 'cat', 'sid': 'sid', 'host': 'host', 'url': 'url', 'rid': 'pol'},
+               'text': "COALESCE(sig, '') || ' ' || COALESCE(cat, '') || ' ' || COALESCE(host, '')"},
+    'app': {'from': 'eve', 'where': "type IN ('proxy', 'ndpi', 'web', 'tls', 'http')",
+            'cols': {'t': 't', 'type': 'type', 'action': 'action', 'src': 'src', 'host': 'host', 'app': 'app', 'dst': 'dst', 'dport': 'dport', 'proto': 'proto',
+                     'rid': 'pol', 'reason': 'reason', 'cat': 'cat', 'version': 'tls_ver', 'ja4': 'ja4', 'url': 'url', 'agent': 'agent'},
+            'text': "COALESCE(host, '') || ' ' || COALESCE(url, '') || ' ' || COALESCE(app, '') || ' ' || COALESCE(reason, '')"},
     'traffic': {'from': 'fw', 'where': 'TRUE',
                 'cols': {'t': 't', 'action': 'action', 'dir': 'dir', 'iface': 'iface', 'proto': 'proto', 'src': 'src', 'sport': 'sport', 'dst': 'dst', 'dport': 'dport',
                          'len': 'len', 'rid': 'rid'},
@@ -64,19 +69,21 @@ TYPES = {
 }
 # the same views over the hourly values (analyzer.py rollup): only the fields a condensed hour still has; COUNT means SUM(n)
 TYPES_H = {
-    'threat': {'from': 'eve_h', 'where': "type IN ('alert', 'drop')",
-               'cols': {'t': 'h', 'sev': 'sev', 'action': 'action', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'sig': 'sig', 'cat': 'cat'},
+    'threat': {'from': 'eve_h', 'where': "type IN ('alert', 'drop', 'virus')",
+               'cols': {'t': 'h', 'sev': 'sev', 'action': 'action', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'sig': 'sig', 'cat': 'cat', 'host': 'host',
+                        'rid': 'pol'},
                'text': "COALESCE(sig, '') || ' ' || COALESCE(cat, '')"},
-    'app': {'from': 'eve_h', 'where': "type IN ('tls', 'http')",
-            'cols': {'t': 'h', 'type': 'type', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'host': 'host'}, 'text': "COALESCE(host, '')"},
+    'app': {'from': 'eve_h', 'where': "type IN ('proxy', 'ndpi', 'web', 'tls', 'http')",
+            'cols': {'t': 'h', 'type': 'type', 'action': 'action', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'host': 'host', 'app': 'app', 'rid': 'pol'},
+            'text': "COALESCE(host, '')"},
     'traffic': {'from': 'fw_h', 'where': 'TRUE',
                 'cols': {'t': 'h', 'action': 'action', 'dir': 'dir', 'iface': 'iface', 'proto': 'proto', 'src': 'src', 'dst': 'dst', 'dport': 'dport', 'rid': 'rid'},
                 'text': "COALESCE(iface, '') || ' ' || COALESCE(rid, '')"},
 }
 MAX_RANGE_H = 400 * 86400
 FIELDS = {'src': 'src', 'dst': 'dst', 'port': None, 'action': 'action', 'sev': 'sev', 'proto': 'proto', 'iface': 'iface', 'host': 'host', 'rid': 'rid', 'program': 'program',
-          'sig': 'sig', 'type': 'type', 'dir': 'dir', 'version': None}
-TOP = {'threat': [('src', 'src'), ('dst', 'dst'), ('sig', 'sig')], 'app': [('src', 'src'), ('host', 'host'), ('dst', 'dst')],
+          'sig': 'sig', 'type': 'type', 'dir': 'dir', 'version': None, 'app': 'app'}
+TOP = {'threat': [('src', 'src'), ('dst', 'dst'), ('sig', 'sig')], 'app': [('src', 'src'), ('host', 'host'), ('app', 'app'), ('rid', 'rid'), ('dst', 'dst')],
        'traffic': [('src', 'src'), ('dst', 'dst'), ('dport', 'dport'), ('rid', 'rid')], 'system': [('program', 'program')]}
 VALUE = re.compile(r'^[\w.:/@*\- ]{1,200}$', re.UNICODE)
 MAX_RANGE = 90 * 86400
@@ -183,7 +190,10 @@ class Logs:
         cols = ', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items())
         rows = self._q('SELECT %s, rowid AS "id" FROM %s WHERE %s ORDER BY t DESC, rowid DESC LIMIT %d OFFSET %d' % (cols, T['from'], w, limit, offset), par)
         total = self._q('SELECT COUNT(*) AS n FROM %s WHERE %s' % (T['from'], w), par)[0]['n']
-        return {'kind': kind, 'rows': rows, 'total': total, 'limit': limit, 'offset': offset, 'cols': list(T['cols']), 'clamped': clamped}
+        out = {'kind': kind, 'rows': rows, 'total': total, 'limit': limit, 'offset': offset, 'cols': list(T['cols']), 'clamped': clamped}
+        if kind == 'app':                                                # false: the firewall does not send the logs of its proxy and nDPI (yet)
+            out['proxy'] = self._q("SELECT COUNT(*) AS n FROM eve WHERE type IN ('proxy', 'ndpi')", [])[0]['n'] > 0
+        return out
 
     def detail(self, kind, rid):
         if kind not in TYPES or not str(rid).isdigit():
@@ -252,7 +262,7 @@ class Logs:
         hist = self._q('SELECT b, CAST(SUM(n) AS BIGINT) AS n FROM (%s) GROUP BY 1 ORDER BY 1' % sub, par) if parts else []
         out = {'kind': kind, 'step': step, 'from': t0, 'to': t1, 'hist': hist, 'top': {}, 'note': note,
                'hourly': any(tc == 'h' for _f, _p, _c, tc, _cols in parts)}
-        for name, col in TOP[kind] + ([('action', 'action')] if kind in ('threat', 'traffic') else []) + ([('sev', 'sev')] if kind == 'threat' else []):
+        for name, col in TOP[kind] + ([('action', 'action')] if kind in ('threat', 'traffic', 'app') else []) + ([('sev', 'sev')] if kind == 'threat' else []):
             sub, par = union(lambda tc, cols: 'CAST(%s AS VARCHAR) AS v' % cols.get(col, col), lambda cols: 'AND %s IS NOT NULL' % cols.get(col, col))
             order = 'ORDER BY 1' if name == 'sev' else 'ORDER BY 2 DESC, 1 LIMIT 10' if name not in ('action',) else 'ORDER BY 2 DESC'
             out['top'][name] = self._q('SELECT v, CAST(SUM(n) AS BIGINT) AS n FROM (%s) GROUP BY 1 %s' % (sub, order), par) if parts else []

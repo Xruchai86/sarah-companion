@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
 /* S.A.R.A.H. Companion - the app. No framework, no external resources. Every text that comes from the firewall or from the language model is
    untrusted: it only ever enters the page through esc() (or textContent). */
 (function () {
@@ -16,7 +17,8 @@
   };
   var LEVEL = { calm: ["RUHIG", "ok"], watch: ["BEOBACHTEN", "warn"], alert: ["ALARM", "bad"] };
   var ACT = { isolate: "Isoliert", rule_off: "Regel aus", zone_expect: "Zonen gelernt", dns: "DNS-Härtung", policy: "Richtlinie", shaper: "Traffic-Shaping", release: "Aufgehoben",
-    dismiss: "Abgelehnt", dry: "Nur gemeldet", pol_test: "Testmodus", noaus: "Not-Aus", protect: "Schutzprofil", idspol: "Suricata-Policies", divert: "Divert" };
+    dismiss: "Abgelehnt", dry: "Nur gemeldet", pol_test: "Testmodus", noaus: "Not-Aus", protect: "Schutzprofil", idspol: "Suricata-Policies", divert: "Divert",
+    harden: "Härtung", ids: "IPS-Regel", task_rule: "Regel aus Auftrag", cat_sort: "Kategorien", cat_add: "Kategorien", cat_batch: "Kategorien" };
   var CAPS = [["a_iso", "Geräte isolieren"], ["a_zone", "Zonen lernen"], ["a_rule", "Regeln abschalten"], ["a_dns", "DNS-Härtung"], ["a_pol", "Geräte-Richtlinien"], ["a_shp", "Traffic-Shaping"], ["a_inv", "Selbst untersuchen"]];
   var CAPV = { off: "aus", dry: "nur melden", on: "automatisch" };
   var MODES = { observe: "Beobachten", propose: "Vorschlagen", auto: "Autonom" };
@@ -115,8 +117,8 @@
     monitor: function () {
       return '<div class="mon-head"><div class="seg">' + LT.map(function (t) { return '<button data-act="mon-kind" data-k="' + t[0] + '">' + t[1] + " <i></i></button>"; }).join("") + "</div>" +
         '<div class="seg">' + RANGES.map(function (r) { return '<button data-act="mon-range" data-r="' + r[0] + '">' + r[1] + "</button>"; }).join("") + "</div>" +
-        '<input id="monQ" type="search" placeholder="Suchen (Signatur, Name, Meldung …)" autocomplete="off" value="' + esc(MON.f.q || "") + '">' +
-        '<div class="seg" id="appView" hidden><button data-act="app-view" data-v="dev">Je Gerät</button><button data-act="app-view" data-v="raw">Rohdaten</button></div>' +
+        '<input id="monQ" type="search" placeholder="Suchen (Signatur, Name, Anwendung, Grund …)" autocomplete="off" value="' + esc(MON.f.q || "") + '">' +
+        '<div class="seg" id="appView" hidden><button data-act="app-view" data-v="dev">Je Gerät</button><button data-act="app-view" data-v="raw">Verbindungen</button></div>' +
         '<button class="btn sm ghost" id="monLive" data-act="mon-live">Live</button><a class="btn sm ghost" id="monCsv" href="#" download>CSV</a></div><div class="row" id="monChips" style="margin:8px 0 12px"></div><div id="monBody"></div>';
     },
     protect: function () { return '<div class="row" style="margin-bottom:12px"><div class="seg" id="prSeg"><button data-act="pr-tab" data-t="zones">Zonen</button><button data-act="pr-tab" data-t="profile">Profile</button>' +
@@ -390,7 +392,7 @@
   // ---------------------------------------------------------------- clicks
   /* ---- Vorfälle: the same incidents and the same work on them as on the DECK page of the firewall */
   var SRCN = { radar: "Radar", suricata: "Suricata", dns: "DNS", lernmodus: "Lernmodus", fernzugriff: "Fernzugriff", tls: "TLS", beacon: "Beaconing", l7: "Anwendungen", dnstunnel: "DNS-Tunnel",
-    intel: "Threat-Intel", zenarmor: "Zenarmor", lan: "LAN-Wächter" };
+    intel: "Threat-Intel", zenarmor: "Zenarmor", lan: "LAN-Wächter", virus: "Virenprüfung" };
   var CASEN = [["new", "Neu"], ["progress", "In Bearbeitung"], ["done", "Erledigt"], ["false", "Fehlalarm"]];
   var INC = { d: null, tab: "live", open: null, t: 0, timer: null };
   function loadIncidents() {
@@ -411,7 +413,9 @@
         '<div style="margin-top:8px">' + i.sources.map(function (x) { return chip(SRCN[x] || x, "cy"); }).join(" ") + (c.status && c.status !== "new" ? " " + chip((CASEN.filter(function (z) { return z[0] === c.status; })[0] || [0, c.status])[1], "vi") : "") + "</div>";
       h += incPlan(i);                                        /* 1.08: the next steps, each with its button - always visible */
       if (open) {
-        h += '<h3 style="margin-top:14px">Zeitverlauf</h3>' + i.signals.map(function (x) { return '<div class="item"><span class="tiny">' + clock(x.t) + " · " + esc(SRCN[x.src] || x.src) + "</span><b>" + esc(x.title) + '</b><div class="tiny">' + esc(x.detail || "") + "</div></div>"; }).join("") +
+        var ld = i.signals.filter(function (x) { return x.lead; })[0];
+        if (ld) h += '<h3 style="margin-top:14px">Ausschlaggebend</h3><div class="item"><span class="tiny">' + clock(ld.t) + " · " + esc(SRCN[ld.src] || ld.src) + "</span><b>" + esc(ld.title) + '</b><div class="tiny">' + esc(ld.detail || "") + "</div></div>";
+        h += '<h3 style="margin-top:14px">Zeitverlauf</h3>' + i.signals.slice().sort(function (a, b) { return a.t - b.t; }).map(function (x) { return '<div class="item"><span class="tiny">' + clock(x.t) + " · " + esc(SRCN[x.src] || x.src) + "</span><b>" + esc(x.title) + '</b><div class="tiny">' + esc(x.detail || "") + "</div></div>"; }).join("") +
           "<h3>Warum dieser Wert?</h3>" + i.contrib.map(function (x) { return '<div class="row tiny"><span style="flex:1">' + esc(SRCN[x.src] || x.src) + "</span><b>+" + x.pts + "</b></div>"; }).join("") + (i.ctx ? '<div class="row tiny"><span style="flex:1">Neues Gerät</span><b>+' + i.ctx + "</b></div>" : "") +
           '<h3>Bearbeitung</h3><div class="seg" style="flex-wrap:wrap">' + CASEN.map(function (z) { return '<button data-act="inc-case" data-ip="' + esc(i.ip) + '" data-st="' + z[0] + '" data-until="' + i.ack_until + '" class="' + ((c.status || "new") === z[0] ? "on" : "") + '">' + z[1] + "</button>"; }).join("") + "</div>" +
           (c.by ? '<div class="tiny" style="margin-top:6px">zuletzt: ' + esc(c.by === "du" ? "Du" : c.by) + " · " + ago(c.at) + "</div>" : "") +
@@ -426,7 +430,7 @@
   function incPlan(i) {
     var P = i.plan || [];
     if (!P.length || i.state === "done") return "";
-    return '<div class="plan" style="margin-top:12px"><div class="tiny"><b>' + ((i.hard || []).length ? "PLAN – HARTE BELEGE" : "PLAN – KEINE HARTEN BELEGE") + "</b>" +
+    return '<div class="plan" style="margin-top:12px"><div class="tiny"><b>' + (i.state === "watch" && (i.hard || []).length ? "NÄCHSTE SCHRITTE" : (i.hard || []).length ? "PLAN – HARTE BELEGE" : "PLAN – KEINE HARTEN BELEGE") + "</b>" +
       ((i.hard || []).length ? "" : " · Gefahr nicht belegt: prüfen und einordnen") + "</div>" + P.map(function (s) {
         var b = s.kind === "do" ? '<button class="btn sm ' + (s.level === "hot" ? "bad" : "") + '" data-act="inv-do" data-id="' + esc(s.id) + '" data-l="' + esc(s.text) + '">Ausführen</button>' :
           s.kind === "normal" ? '<button class="btn sm" data-act="inc-norm" data-ip="' + esc(i.ip) + '" data-name="' + esc(s.name) + '">Ist normal</button>' :
@@ -449,10 +453,10 @@
   function anCard() {
     var a = S.an; if (!a) return "";
     if (a.off) return '<div class="card"><h3>Analyzer</h3><p class="tiny">Aus (ANALYZER_PORT=0).</p></div>';
-    var c = a.counters || {}, e = (a.tables || {}).eve || {}, sy = (a.tables || {}).sys || {}, gb = function (b) { return (b / 1073741824).toFixed(b > 1073741824 ? 1 : 2) + " GB"; };
+    var c = a.counters || {}, e = (a.tables || {}).eve || {}, sy = (a.tables || {}).sys || {}, px = a.proxy || {}, gb = function (b) { return (b / 1073741824).toFixed(b > 1073741824 ? 1 : 2) + " GB"; };
     var live = c.last && nowS() - c.last < 300;
     return '<div class="card' + (c.refused && !c.received ? " warn" : "") + '"><h3>Analyzer · Protokolle der Firewall</h3><div class="row sp"><b class="mono">Port ' + esc(a.port) + " · " + (a.tls ? "TLS" : "TCP") + "</b>" + (live ? chip("empfängt", "ok") : chip(c.received ? "ruhig" : "wartet", c.received ? "" : "warn")) + "</div>" +
-      '<div class="facts" style="margin-top:10px"><div><b>Suricata</b><span>' + (e.rows || 0).toLocaleString("de-DE") + '</span></div><div><b>System</b><span>' + (sy.rows || 0).toLocaleString("de-DE") + '</span></div><div><b>Speicher</b><span>' + gb(a.bytes || 0) + " / " + esc(a.max_gb) + ' GB</span></div><div><b>Aufbewahrung</b><span>' + esc(a.days) + " Tage</span></div></div>" +
+      '<div class="facts" style="margin-top:10px"><div><b>Suricata (IPS)</b><span>' + ((e.rows || 0) - (px.rows || 0)).toLocaleString("de-DE") + '</span></div><div><b>Proxy, nDPI</b><span>' + (px.last ? (px.rows || 0).toLocaleString("de-DE") + " · " + esc(ago(px.last)) : "kommt nicht an") + '</span></div><div><b>System</b><span>' + (sy.rows || 0).toLocaleString("de-DE") + '</span></div><div><b>Speicher</b><span>' + gb(a.bytes || 0) + " / " + esc(a.max_gb) + ' GB</span></div><div><b>Aufbewahrung</b><span>' + esc(a.days) + " Tage</span></div></div>" +
       '<p class="tiny" style="margin-top:8px">Empfangen ' + (c.received || 0) + " · geschrieben " + (c.written || 0) + " · verworfen " + ((c.dropped_queue || 0) + (c.dropped_long || 0)) + " · unlesbar " + (c.bad || 0) + " · abgewiesen " + (c.refused || 0) + " · zuletzt " + esc(c.last ? ago(c.last) : "nie") + "</p>" +
       '<p class="tiny">Erlaubte Absender: ' + esc((a.allow || []).join(", ") || "keiner") + "</p>" +
       (S.data && S.data.runner ? '<p class="tiny">Modell-Fragen von S.A.R.A.H. (über diesen Container): ' + S.data.runner.analyses + " Analysen, " + S.data.runner.investigations + " Untersuchungen" +
@@ -468,12 +472,18 @@
   var LT = [["threat", "Bedrohungen"], ["app", "Anwendungen"], ["traffic", "Firewall"], ["system", "System"]];
   var LCOLS = {
     threat: [["t", "Zeit"], ["sev", "Schwere"], ["action", "Aktion"], ["src", "Quelle"], ["dst", "Ziel"], ["dport", "Port"], ["sig", "Signatur"]],
-    app: [["t", "Zeit"], ["type", "Art"], ["src", "Gerät"], ["host", "Name"], ["dst", "Ziel"], ["dport", "Port"], ["version", "TLS"]],
+    app: [["t", "Zeit"], ["type", "Quelle"], ["action", "Aktion"], ["src", "Gerät"], ["host", "Name / Anwendung"], ["dst", "Ziel"], ["dport", "Port"], ["rid", "Regel"], ["reason", "Grund"]],
     traffic: [["t", "Zeit"], ["action", "Aktion"], ["dir", "Richtung"], ["iface", "Schnittstelle"], ["proto", "Protokoll"], ["src", "Quelle"], ["dst", "Ziel"], ["dport", "Port"], ["rid", "Regel"]],
     system: [["t", "Zeit"], ["program", "Programm"], ["msg", "Meldung"]]
   };
-  var LF = { src: "Quelle", dst: "Ziel", port: "Port", action: "Aktion", sev: "Schwere", proto: "Protokoll", iface: "Schnittstelle", host: "Name", rid: "Regel", program: "Programm", sig: "Signatur", type: "Art", dir: "Richtung", version: "TLS", q: "Text" };
-  var FILTERABLE = { sev: 1, action: 1, src: 1, dst: 1, dport: "port", sport: "port", sig: 1, host: 1, type: 1, dir: 1, iface: 1, proto: 1, rid: 1, program: 1, version: 1 };
+  var LF = { src: "Quelle", dst: "Ziel", port: "Port", action: "Aktion", sev: "Schwere", proto: "Protokoll", iface: "Schnittstelle", host: "Name", rid: "Regel", program: "Programm", sig: "Signatur", type: "Art", dir: "Richtung", version: "TLS", app: "Anwendung", reason: "Grund", cat: "Kategorie", url: "Pfad", agent: "Programm", ja4: "Fingerabdruck", sid: "Signatur-Nr.", sport: "Quellport", dport: "Zielport", len: "Länge", id: "Nr.", t: "Zeit", msg: "Meldung", q: "Text" };
+  var LTYPE = { proxy: "Proxy", ndpi: "nDPI", web: "Web-Anfrage", virus: "Virenprüfung", tls: "Suricata TLS", http: "Suricata HTTP", alert: "Suricata", drop: "Suricata" };
+  var LACT = { pass: "erlaubt", block: "gesperrt", failed: "gescheitert" };                /* the proxy's and nDPI's own words (proxylog.py) */
+  /* the built-in rules by the names a Palo Alto shows (Vale 23.12.2026); the proxy writes the bare verdict when no policy decided */
+  var LBUILTIN = { "default": "interzone-/intrazone-default", allow: "intrazone-default", intra: "intrazone-default", deny: "widersprüchliche Angaben, sicher gesperrt", reject: "sicher gesperrt", error: "Richtlinie nicht bestimmbar, sicher gesperrt", "native": "OPNsense entscheidet" };
+  function ruleName(v) { v = String(v); return MON.rules[v] || LBUILTIN[v] || (v.indexOf("K2:") === 0 ? "Richtlinie " + v.slice(3) : /^scdeck(-in)?:/.test(v) ? "Richtlinie (wird zugeordnet)" : v.slice(0, 8) + "…"); }
+  function appName(v) { var a = ((APPV.d || {}).apps || []).filter(function (x) { return x.app === v; })[0]; return a ? a.name : v; }
+  var FILTERABLE = { sev: 1, action: 1, src: 1, dst: 1, dport: "port", sport: "port", sig: 1, host: 1, type: 1, dir: 1, iface: 1, proto: 1, rid: 1, program: 1, version: 1, app: 1 };
   var RANGES = [[3600, "1 h"], [86400, "24 h"], [7 * 86400, "7 Tage"], [30 * 86400, "30 Tage"], [90 * 86400, "90 Tage"], [365 * 86400, "1 Jahr"]];
   var MON = { kind: "threat", range: 86400, f: {}, rows: [], total: 0, offset: 0, sum: null, counts: {}, rules: {}, live: true, timer: null, busy: false };
   (function () { try { var x = JSON.parse(localStorage.getItem("sarah.mon") || "{}"); if (x.kind) MON.kind = x.kind; if (x.range) MON.range = x.range; } catch (e) { /* private mode */ } })();
@@ -489,20 +499,25 @@
     var jobs = [api("GET", base + "?" + monQuery({ offset: off, limit: 100 }))];
     if (!more) jobs.push(api("GET", base + "/summary?" + monQuery()), api("GET", "/api/logs/counts"));
     Promise.all(jobs).then(function (r) {
-      MON.rows = more ? MON.rows.concat(r[0].rows) : r[0].rows; MON.total = r[0].total; MON.clamped = !!r[0].clamped; MON.err = null;
+      MON.rows = more ? MON.rows.concat(r[0].rows) : r[0].rows; MON.total = r[0].total; MON.clamped = !!r[0].clamped; MON.proxy = r[0].proxy; MON.err = null;
       if (!more) { MON.sum = r[1]; MON.counts = r[2]; }
     }).catch(function (e) { MON.err = errMsg(e); }).then(function () { MON.busy = false; if (S.mounted === "monitor") updMonitor(); monTimer(); });
   }
   function monTimer() { clearTimeout(MON.timer); if (S.mounted === "monitor" && MON.live && MON.rows.length <= 100) MON.timer = setTimeout(function () { monLoad(false); }, 30000); }
+  function fltText(k, v) { return k === "rid" ? ruleName(v) : k === "app" ? appName(v) : k === "type" ? LTYPE[v] || v : k === "action" ? LACT[v] || v : v; }
   function monCell(k, r) {
     var v = r[k];
+    if (k === "host" && !v && r.app) { k = "app"; v = r.app; }                              /* no server name: the application itself */
     if (v == null || v === "") return '<span class="tiny">–</span>';
     var shown;
     if (k === "t") return '<span class="mono">' + dayClock(v) + "</span>";
     if (k === "sev") shown = chip({ 1: "kritisch", 2: "hoch", 3: "mittel", 4: "niedrig" }[v] || v, { 1: "bad", 2: "warn", 3: "", 4: "" }[v]);
-    else if (k === "action") shown = chip(v, /block|drop|reject/.test(v) ? "ok" : v === "allowed" ? "bad" : "");
+    else if (k === "type") shown = esc(LTYPE[v] || v);
+    else if (k === "action" && MON.kind === "app") shown = chip(LACT[v] || v, v === "block" ? "warn" : v === "pass" ? "ok" : "");
+    else if (k === "action") shown = chip(LACT[v] && MON.kind === "threat" ? LACT[v] : v, /block|drop|reject/.test(v) ? "ok" : v === "allowed" ? "bad" : "");
     else if (k === "src" || k === "dst") shown = esc(S.data && S.data.status && S.data.status.names && S.data.status.names[v] ? S.data.status.names[v] + " (" + v + ")" : v);
-    else if (k === "rid") shown = esc(MON.rules[v] || String(v).slice(0, 8) + "…");
+    else if (k === "rid") shown = esc(ruleName(v));
+    else if (k === "app") shown = esc(appName(v));
     else shown = esc(v);
     var f = FILTERABLE[k]; if (!f) return shown;
     return '<button class="lv" data-act="mon-f" data-k="' + (f === "port" ? "port" : k) + '" data-v="' + esc(v) + '" title="Als Filter">' + shown + "</button>";
@@ -512,31 +527,33 @@
     var av = $("#appView"); if (av) { av.hidden = MON.kind !== "app"; $$("[data-act=app-view]").forEach(function (b) { b.classList.toggle("on", b.dataset.v === APPV.view); }); }
     if (MON.kind === "app" && APPV.view === "dev") {
       $$("[data-act=mon-kind]").forEach(function (b) { b.classList.toggle("on", b.dataset.k === MON.kind); var c = MON.counts[b.dataset.k]; b.querySelector("i").textContent = c != null ? c.toLocaleString("de-DE") : ""; });
-      slot("#monChips").innerHTML = '<span class="tiny">Je Gerät: wie die Firewall die Anwendungen zuordnet. Für Suricatas Rohzeilen „Rohdaten“ wählen.</span>';
+      slot("#monChips").innerHTML = '<span class="tiny">Je Gerät: wie die Firewall die Anwendungen zuordnet. Jede einzelne Verbindung mit Regel und Grund steht unter „Verbindungen“.</span>';
       return updApps();
     }
     var cols = LCOLS[MON.kind], s = MON.sum || { hist: [], top: {} };
     $$("[data-act=mon-kind]").forEach(function (b) { b.classList.toggle("on", b.dataset.k === MON.kind); var c = MON.counts[b.dataset.k]; b.querySelector("i").textContent = c != null ? c.toLocaleString("de-DE") : ""; });
     $$("[data-act=mon-range]").forEach(function (b) { b.classList.toggle("on", +b.dataset.r === MON.range); });
     $("#monLive").classList.toggle("on", MON.live);
-    var chips = Object.keys(MON.f).map(function (k) { return '<button class="chip cy fchip" data-act="mon-unf" data-k="' + k + '">' + esc(LF[k] || k) + (MON.f[k].charAt(0) === "!" ? " ≠ " + esc(MON.f[k].slice(1)) : ": " + esc(MON.f[k])) + " ✕</button>"; }).join(" ");
+    var chips = Object.keys(MON.f).map(function (k) { return '<button class="chip cy fchip" data-act="mon-unf" data-k="' + k + '">' + esc(LF[k] || k) + (MON.f[k].charAt(0) === "!" ? " ≠ " + esc(fltText(k, MON.f[k].slice(1))) : ": " + esc(fltText(k, MON.f[k]))) + " ✕</button>"; }).join(" ");
     slot("#monChips").innerHTML = chips ? chips + ' <button class="chip" data-act="mon-clear">Alle Filter weg</button>' : '<span class="tiny">Kein Filter. Tippe auf einen Wert in der Tabelle, um danach zu filtern.</span>';
     var mx = Math.max.apply(null, s.hist.map(function (h) { return h.n; }).concat([1]));
     var top = Object.keys(s.top || {}).map(function (k) {
       var L = s.top[k] || []; if (!L.length) return "";
       var m = Math.max.apply(null, L.map(function (x) { return x.n; }).concat([1])), fk = FILTERABLE[k] === "port" ? "port" : k;
-      return '<div class="card topl"><h3>' + esc({ src: "Häufigste Quellen", dst: "Häufigste Ziele", sig: "Häufigste Signaturen", host: "Häufigste Namen", dport: "Häufigste Ports", rid: "Häufigste Regeln", program: "Programme", action: "Aktion", sev: "Schwere" }[k] || k) + "</h3>" +
-        L.map(function (x) { var lab = k === "rid" ? (MON.rules[x.v] || String(x.v).slice(0, 8) + "…") : k === "sev" ? ({ 1: "kritisch", 2: "hoch", 3: "mittel", 4: "niedrig" }[x.v] || x.v) : (k === "src" || k === "dst") && S.data && S.data.status && S.data.status.names && S.data.status.names[x.v] ? S.data.status.names[x.v] : x.v;
+      return '<div class="card topl"><h3>' + esc({ src: "Häufigste Quellen", dst: "Häufigste Ziele", sig: "Häufigste Signaturen", host: "Häufigste Namen", app: "Häufigste Anwendungen", dport: "Häufigste Ports", rid: "Häufigste Regeln", program: "Programme", action: "Aktion", sev: "Schwere" }[k] || k) + "</h3>" +
+        L.map(function (x) { var lab = k === "rid" ? ruleName(x.v) : k === "app" ? appName(x.v) : k === "action" ? LACT[x.v] || x.v : k === "sev" ? ({ 1: "kritisch", 2: "hoch", 3: "mittel", 4: "niedrig" }[x.v] || x.v) : (k === "src" || k === "dst") && S.data && S.data.status && S.data.status.names && S.data.status.names[x.v] ? S.data.status.names[x.v] : x.v;
           return '<div class="tb" role="button" tabindex="0" data-act="mon-f" data-k="' + fk + '" data-v="' + esc(x.v) + '"><span>' + esc(lab) + '</span><i style="width:' + Math.round(x.n / m * 100) + '%"></i><b>' + x.n.toLocaleString("de-DE") + "</b></div>"; }).join("") + "</div>";
     }).join("");
     var head = "<tr>" + cols.map(function (c) { return "<th>" + esc(c[1]) + "</th>"; }).join("") + "<th></th></tr>";
-    var body = MON.rows.map(function (r) { return "<tr>" + cols.map(function (c) { return '<td data-c="' + c[0] + '">' + monCell(c[0], r) + "</td>"; }).join("") + '<td><button class="btn sm ghost" data-act="mon-row" data-id="' + r.id + '" aria-label="Details">›</button></td></tr>'; }).join("");
-    el.innerHTML = (MON.err ? '<div class="card bad"><h3>Abfrage nicht möglich</h3><p>' + esc(MON.err) + "</p></div>" : "") +
+    var body = MON.rows.map(function (r) { return "<tr>" + cols.map(function (c) { return '<td data-c="' + c[0] + '">' + monCell(c[0], r) + (MON.kind === "app" && c[0] === "host" ? '<span class="subsrc">' + esc(r.src || "") + "</span>" : "") + "</td>"; }).join("") + '<td><button class="btn sm ghost" data-act="mon-row" data-id="' + esc(r.id) + '" aria-label="Details">›</button></td></tr>'; }).join("");
+    var noProxy = MON.kind === "app" && MON.proxy === false && !MON.err ? '<div class="card warn" data-noproxy><h3>Protokoll von Proxy und nDPI fehlt</h3><p>Die Firewall schickt es noch nicht hierher. Einschalten: DECK › Einstellungen › Analyzer, Haken „Anwendungen (Proxy, nDPI)“, dann speichern.</p>' +
+      '<p class="tiny">Gibt es den Haken dort nicht, braucht die Firewall ein neueres Paket (nach 2.0.29). „Je Gerät“ zeigt die Anwendungen auch ohne ihn.</p></div>' : "";
+    el.innerHTML = noProxy + (MON.err ? '<div class="card bad"><h3>Abfrage nicht möglich</h3><p>' + esc(MON.err) + "</p></div>" : "") +
       '<div class="card"><div class="row sp"><h3 style="margin:0">' + s.hist.reduce(function (a, h) { return a + h.n; }, 0).toLocaleString("de-DE") + " Einträge · " + esc((RANGES.filter(function (x) { return x[0] === MON.range; })[0] || [0, ""])[1]) + '</h3><span class="tiny">je Balken ' + ((s.step || 60) >= 3600 ? Math.round(s.step / 3600) + " h" : Math.round((s.step || 60) / 60) + " min") + (s.hourly ? " · aus Stundenwerten" : "") + "</span></div>" +
       (s.note ? '<p class="tiny">' + esc(s.note) + "</p>" : "") + (MON.clamped ? '<p class="tiny">Die Liste zeigt die letzten 90 Tage (' + MON.total.toLocaleString("de-DE") + " Einzelzeilen) - die Übersicht den ganzen Zeitraum.</p>" : "") + '<div class="hist">' +
       s.hist.map(function (h) { return '<i style="height:' + Math.max(2, Math.round(h.n / mx * 100)) + '%" title="' + esc(dayClock(h.b) + " · " + h.n) + '"></i>'; }).join("") + "</div></div>" +
       '<div class="tops">' + top + "</div>" +
-      (MON.rows.length ? '<div class="card logs"><table class="lt">' + head + body + "</table></div>" : '<div class="card"><p class="muted">Keine Einträge für diesen Filter und Zeitraum.</p></div>') +
+      (MON.rows.length ? '<div class="card logs"><table class="lt k-' + MON.kind + '">' + head + body + "</table></div>" : '<div class="card"><p class="muted">Keine Einträge für diesen Filter und Zeitraum.</p></div>') +
       (MON.rows.length < MON.total ? '<div class="row" style="justify-content:center"><button class="btn sm" data-act="mon-more">Ältere laden (' + (MON.total - MON.rows.length).toLocaleString("de-DE") + ")</button></div>" : "");
     $("#monCsv").href = "/api/logs/" + MON.kind + "/csv?" + monQuery();
   }
@@ -545,14 +562,13 @@
       var pretty = d.raw; try { pretty = JSON.stringify(JSON.parse(d.raw), null, 2); } catch (e) { /* plain text */ }
       var rows = Object.keys(d).filter(function (k) { return k !== "raw" && d[k] != null && d[k] !== ""; }).map(function (k) {
         var f = FILTERABLE[k], key = f === "port" ? "port" : k;
-        return "<div><b>" + esc(LF[k] || k) + "</b><span>" + (k === "t" ? esc(dayClock(d[k])) : esc(k === "rid" ? (MON.rules[d[k]] || d[k]) : d[k])) +
-          (f ? ' <button class="chip cy" data-act="mon-f" data-k="' + key + '" data-v="' + esc(d[k]) + '">nur das</button> <button class="chip" data-act="mon-f" data-k="' + key + '" data-v="!' + esc(d[k]) + '">ohne</button>' : "") + "</span></div>";
+        return "<div><b>" + esc(LF[k] || k) + "</b><span>" + (k === "t" ? esc(dayClock(d[k])) : esc(k === "rid" ? ruleName(d[k]) : k === "app" ? appName(d[k]) : k === "type" ? LTYPE[d[k]] || d[k] : k === "action" ? LACT[d[k]] || d[k] : d[k])) +
+          (f ? ' <button class="chip cy" data-act="mon-f" data-k="' + esc(key) + '" data-v="' + esc(d[k]) + '">nur das</button> <button class="chip" data-act="mon-f" data-k="' + esc(key) + '" data-v="!' + esc(d[k]) + '">ohne</button>' : "") + "</span></div>";
       }).join("");
       sheet({ title: "Eintrag", html: '<div class="facts">' + rows + '</div>' + (d.raw ? '<details><summary class="tiny">Rohdaten</summary><pre class="fp raw">' + esc(pretty) + "</pre></details>" : '<p class="tiny">Rohdaten werden nur für die letzten Tage aufbewahrt - alle Felder oben bleiben erhalten.</p>'), cancel: "Schließen" });
     }).catch(function (e) { toast(errMsg(e), true); });
   }
-  /* applications per device: the firewall's App-ID (Zenarmor per device, Suricata behind NAT mapped to the device) - the raw Suricata lines of the
-     Analyzer show the uplink address as sender when Suricata runs on the WAN */
+  /* applications per device: the firewall's App-ID (proxy, nDPI, DNS, Zenarmor; os-scdeck before 2.0.28 also Suricata) */
   var APPV = { view: "dev", d: null, open: null, det: null, err: null };
   function loadApps() {
     return api("GET", "/api/apps").then(function (j) { APPV.d = j.result || {}; APPV.err = null; }).catch(function (e) { APPV.err = errMsg(e); })
@@ -562,7 +578,8 @@
     var el = $("#monBody"); if (!el) return;
     if (APPV.err) { el.innerHTML = '<div class="card bad"><h3>Anwendungen je Gerät nicht abrufbar</h3><p>' + esc(APPV.err) + "</p></div>"; return; }
     var d = APPV.d; if (!d) { el.innerHTML = '<div class="card"><p class="muted">Lade …</p></div>'; return; }
-    var src = d.source === "zenarmor" ? "Zenarmor je Gerät (mit MAC), ergänzt um Suricata" : "Suricata (TLS/HTTP), am WAN über die NAT-Zuordnung der Firewall";
+    var SN = { proxy: "Proxy", http: "Proxy", proxy6: "Proxy", http6: "Proxy", ndpi: "nDPI", dns: "DNS (Unbound)", zenarmor: "Zenarmor" };
+    var src = d.sources ? d.sources.map(function (s) { return SN[s] || s; }).filter(function (x, i, l) { return l.indexOf(x) === i; }).join(", ") || "keine in den letzten 24 Stunden" : d.source === "zenarmor" ? "Zenarmor je Gerät (mit MAC), ergänzt um Suricata" : "Suricata (TLS/HTTP), am WAN über die NAT-Zuordnung der Firewall";   // d.sources: plugin after 2.0.27
     var byId = {}; (d.apps || []).forEach(function (a) { byId[a.app] = a; });
     var devs = d.devices || [], RK = ["", "Hinweis", "erhöht", "hoch"];
     if (devs.length && !devs.some(function (r) { return r.key === APPV.open; })) {   // first visit: the device with the highest risk
@@ -585,7 +602,7 @@
     api("GET", "/api/apps?device=" + encodeURIComponent(k)).then(function (j) { if (APPV.open === k) { APPV.det = j.result; updApps(); } }).catch(function (e) { toast(errMsg(e), true); });
   }
   /* ---- Schutz: DECK › Schutzprofile of the firewall (os-scdeck 0.79+). The view and the previews are the firewall's (/api/scdeck/stats/protect);
-     applying goes through S.A.R.A.H. (do prf:/sup:/dvt:, release) - the firewall checks everything again (mode, memory, Divert state). */
+     applying goes through S.A.R.A.H. (do prf:/sup:, release) - the firewall checks everything again (mode, memory). */
   var PRL = [["basis", "Basis"], ["standard", "Standard"], ["streng", "Streng"]];
   var PRLTXT = { basis: "Bedrohungs-Listen (HaGeZi TIF, ThreatFox), Umleitung von Port 53", standard: "dazu HaGeZi PRO (Werbung, Tracking, Schadsoftware), Betrug, Schadsoftware-Hoster; DoT gesperrt",
     streng: "PRO++ statt PRO, dazu Umgehung (DoH/VPN/TOR/Proxy), dynamisches DNS, Glücksspiel; DoH gesperrt" };
@@ -704,44 +721,13 @@
     }).join("") + "</div>";
     return h;
   }
+  /* Divert on OPNsense rules belonged to the old policy engine: only what is left of it, and its way back */
   function prDivert() {
-    var v = PR.d.divert || {}, h = "";
-    if (v.error || !v.ids) return '<div class="card"><h3>Suricata · Divert (IPS)</h3><p class="muted">' + esc(v.error || "keine Daten") + "</p></div>";
-    var g = v.gaps || [], down = g.indexOf("down") >= 0, nIn = g.filter(function (x) { return x.indexOf("in:") === 0; }).length;
-    var tag = down ? ["STEHT", "bad"] : v.state === "active" ? ["AKTIV", "ok"] : v.state === "pending" ? ["WARTET", "cy"] : v.state === "failed" ? ["FEHLER", "bad"] : ["AUS", ""];
-    var mode = { pcap: "nur melden (pcap)", netmap: "sperren über netmap", divert: "sperren über Divert" }[v.ids.mode] || v.ids.mode;
-    h += '<div class="card ' + (down || v.state === "failed" ? "bad" : v.state === "active" ? "ok" : "") + '" data-dvtstate="' + esc(v.state) + '"><div class="row sp"><h3 style="margin:0">Suricata · Divert (IPS)</h3>' + chip(tag[0], tag[1]) + "</div>" +
-      '<div class="facts" style="margin-top:8px"><div><b>Modus</b><span>' + esc(mode) + "</span></div><div><b>Suricata</b><span>" + (v.ids.enabled ? (v.running ? "läuft" : "steht") : "aus") + (v.ids.mode === "divert" && v.running ? " · " + esc(v.listening) + " Listener" : "") + "</span></div>" +
-      (v.state === "active" ? "<div><b>Freigaben</b><span>" + esc(v.marked) + " mit Divert" + (nIn ? " · " + nIn + " ohne" : "") + "</span></div>" : "") + "</div>";
-    if (down) h += '<div class="banner bad" data-dvtdown>Suricata steht - der Verkehr der Freigaben mit Divert wird verworfen. Das DECK startet Suricata neu (höchstens alle 5 Minuten ein Versuch).</div>';
-    if (v.state === "pending") h += '<p class="muted">Gespeichert - aktiv nach dem nächsten Neustart der Firewall' + (v.listening ? "; Suricata lauscht aber schon im Divert-Modus, ein Neustart ist nicht nötig." : ".") + "</p>";
-    if (v.state === "failed" && v.last && v.last.error) h += '<p class="warnline">' + esc(v.last.error) + "</p>";
-    var acts = "";
-    if (v.state === "pending" && v.listening) acts += '<button class="btn pri" data-act="pr-dvt" data-v="now">Jetzt aktivieren …</button>';
-    if (v.entry) acts += '<button class="btn" data-act="pr-release" data-id="' + esc(v.entry) + '" data-k="divert" data-l="Suricata auf Divert (IPS)">Rückgängig …</button>';
-    if (v.state !== "active" && v.state !== "pending") {
-      var nin = (v.in || []).filter(function (r) { return !r.divert && r.enabled && (v.zen_layer || !r.zen); }).length, nwan = (v.in || []).filter(function (r) { return r.wan; }).length;
-      h += '<p class="muted" data-dvtplan>Vorschau: Modus Divert mit ' + Math.min(v.cpus || 1, 64) + " Listenern (= CPUs) · " + nin + " Freigabe(n) bekommen Divert (" + (nin - nwan) + " in den Zonen, " + nwan + " auf dem WAN)" +
-        ((v.ours || []).length ? " · " + v.ours.length + " alte Ausgangsregel(n) aus 0.67-0.70 werden entfernt" : "") + ".</p>";
-      if (v.ids.enabled) acts += '<button class="btn pri" data-act="pr-dvt" data-v="apply">Auf Divert umstellen …</button>'; else h += '<p class="warnline">Suricata ist aus - zuerst unter Dienste › Intrusion Detection einschalten.</p>';
-    }
-    if (acts) h += prModeHint() + '<div class="row" style="margin-top:10px">' + acts + "</div>";
-    h += prMsg("divert") + "</div>";
-    (v.guarded || []).forEach(function (x) { h += '<div class="card warn" data-dvtguard>' + prFind("SELBSTSCHUTZ", "warn", "Divert wieder entfernt · " + ago(x.t), esc(x.why) + " - sonst wäre der Verkehr dieser Freigaben verworfen worden.") + "</div>"; });
-    if ((v.zen_zones || []).length) {
-      var skip = (v.skipped || []).map(function (x) { return x.uuid; }),
-        zadd = (v.in || []).filter(function (r) { return r.zen && r.enabled && !r.divert && skip.indexOf(r.uuid) < 0; }).length, zdel = (v.extra || []).length;
-      h += '<div class="card" data-dvtzenrow><h3>Zenarmor-Zonen</h3><div class="set"><span>Zusätzlich mit Suricata prüfen<small>Zweite Schicht in ' + esc(v.zen_zones.map(prZoneName).join(", ")) +
-        ': Zenarmor sperrt nach Ziel, Suricata nach Signatur (Exploits, C2-Verhalten)</small></span><label class="sw"><input type="checkbox" data-dvtzen' + (v.zen_layer ? " checked" : "") + ' aria-label="Zenarmor-Zonen zusätzlich mit Suricata prüfen"><i></i></label></div>' +
-        (v.state === "active" && ((v.zen_layer && zadd) || (!v.zen_layer && zdel)) ? prModeHint() + '<div class="row" style="margin-top:8px"><button class="btn pri" data-act="pr-dvt" data-v="zen">' + (v.zen_layer ? "Zenarmor-Zonen jetzt aufnehmen (" + zadd + ")" : "Zenarmor-Zonen jetzt herausnehmen (" + zdel + ")") + " …</button></div>" : "") +
-        (v.state === "active" ? "" : '<p class="tiny">Gilt beim nächsten Umstellen auf Divert.</p>') + prMsg("zen") + "</div>";
-    }
-    if ((v.portal || []).length && v.state === "active") h += '<div class="card" data-dvtportal>' + prFind("HINWEIS", "", v.portal.map(prZoneName).join(", "), "Captive Portal: DNS dieser Zone(n) erreicht Suricata nicht (eigene Freigabe vor allen anderen), der übrige Verkehr schon.") + "</div>";
-    if ((v.skipped || []).length) h += '<div class="card warn" data-dvtskip><h3>Ohne Divert · ' + v.skipped.length + "</h3>" + v.skipped.map(function (x) {
-      return prFind("OHNE DIVERT", "warn", x.descr || "(ohne Beschreibung)", esc((x.ifs || []).map(prZoneName).join(", ")) + " · Regel " + esc(String(x.uuid).slice(0, 8)) + "… · " +
-        (x.why === "off" ? "pf lädt diese Freigabe nicht (Gateway down mit „Regeln überspringen“ oder Gateway und IPv4/IPv6 passen nicht) - ihr Verkehr läuft ungeprüft wie bisher." : "pf hat sie ohne divert-to geladen - ihr Verkehr läuft ungeprüft wie bisher."));
-    }).join("") + "</div>";
-    return h;
+    var v = PR.d.divert || {}, h = '<div class="card' + (v.entry ? " warn" : "") + '" data-dvtstate="' + esc(v.state || "off") + '"><h3>Suricata · Divert (IPS)</h3>';
+    h += '<p class="muted">Suricata prüft Richtlinien mit IPS-Profil. Eingestellt wird das auf der Firewall in ATLAS unter Richtlinien.</p>';
+    if (v.entry) h += "<p>An OPNsense-Regeln ist Divert aus einer früheren Version noch an.</p>" + prModeHint() +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-act="pr-release" data-id="' + esc(v.entry) + '" data-k="divert" data-l="Suricata auf Divert (IPS)">Rückgängig …</button></div>';
+    return h + prMsg("divert") + "</div>";
   }
   function prIds() {
     var v = PR.d.idspol || {}, h = "";
@@ -832,14 +818,6 @@
     if (a === "pr-sapply") { var sl = PR.slevel;
       sheet({ title: "Suricata-Policies umsetzen?", html: "<p><b>Policies nach Ziel · " + esc(prLevel(sl)) + "</b></p><p class=\"muted\">Die Policies des DECK werden gespeichert und die Regeln ohne Neustart neu geladen (kann einige Minuten dauern, bis dahin gelten die bisherigen). Deine eigenen Policies bleiben und gehen vor.</p>", ok: "Jetzt umsetzen",
         onOk: function () { prDo("sup:" + sl, "ids", "Suricata-Policies gespeichert"); } }); return; }
-    if (a === "pr-dvt") { var dv = b.dataset.v;
-      if (dv === "apply") sheet({ title: "Auf Divert umstellen?", html: "<p>Suricata prüft dann, was deine Freigaben hereinlassen, mit echter Geräte-Adresse. Lauscht Suricata schon im Divert-Modus, wirkt es sofort, sonst beim nächsten Neustart der Firewall.</p>" +
-        '<p class="warnline">Steht Suricata später, wird der Verkehr dieser Freigaben verworfen, bis das DECK Suricata neu startet oder Divert nach 5 Minuten wieder wegnimmt.</p><p class="muted">Zur Bestätigung tippe <b>DIVERT</b>.</p>',
-        field: { placeholder: "DIVERT", valid: function (x) { return x.trim().toUpperCase() === "DIVERT"; } }, ok: "Umstellen", danger: true, onOk: function () { prDo("dvt:apply", "divert", "Divert gespeichert"); } });
-      else if (dv === "now") sheet({ title: "Divert jetzt aktivieren?", html: "<p>Suricata lauscht bereits. Danach prüft die Firewall, ob DNS noch antwortet - sonst nimmt sie alles zurück.</p>", ok: "Aktivieren", danger: true, onOk: function () { prDo("dvt:now", "divert", "Divert aktiviert"); } });
-      else sheet({ title: "Zenarmor-Zonen umstellen?", html: "<p>" + esc(b.textContent.replace(" …", "")) + '</p><p class="muted">Danach prüft die Firewall, ob die Freigaben im geladenen Regelsatz stehen und Suricata lauscht - sonst nimmt sie alles zurück.</p>', ok: "Umstellen", danger: true,
-        onOk: function () { prDo("dvt:zen", "zen", "Zenarmor-Zonen umgestellt"); } });
-      return; }
     if (a === "pr-release") { var prid = b.dataset.id, pk = b.dataset.k;
       sheet({ title: "Rückgängig machen?", html: "<p><b>" + esc(b.dataset.l) + "</b></p><p class=\"muted\">Die Firewall entfernt, was das DECK dafür angelegt hat, und stellt den vorherigen Stand her.</p>", ok: "Ja, zurücknehmen", danger: true,
         onOk: function () { PR.msg[pk] = ""; api("POST", "/api/release", { id: prid }).then(function () { toast("Zurückgenommen"); }).catch(function (e) { PR.msg[pk] = errMsg(e); toast(errMsg(e), true); }).then(function () { PR.plan = PR.splan = null; return loadProtect(); }).then(refresh); } }); return; }
@@ -872,7 +850,6 @@
     else if (t.id === "prZone") { PR.zone = t.value; PR.msg.profile = ""; t.blur(); updProtect(); }
     else if (t.id === "appDev") { APPV.open = t.value; APPV.det = null; t.blur(); updApps(); appDetail(t.value); }
     else if (t.dataset.pskip != null) { var off = $$("[data-pskip]").filter(function (x) { return !x.checked; }).map(function (x) { return x.dataset.pskip; }); prSet("pskip", off.length ? off.join(",") : "none", "sel"); }
-    else if (t.dataset.dvtzen != null) { prSet("dvtzen", t.checked ? "on" : "off", "zen"); }
     else if (t.dataset.ui) { UI[t.dataset.ui] = t.checked; saveUi(); if (t.dataset.ui === "calm" && S.core) S.core.pause(UI.calm); }
   });
   document.addEventListener("keydown", function (e) {

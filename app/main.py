@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """S.A.R.A.H. Companion - the server: login, a fixed list of commands to the firewall, push, and the web app itself.
 
 Threat model in short: the container holds the firewall's key, so whoever gets into this UI can use it. Hence: a password (hashed, rate limited),
@@ -248,7 +249,7 @@ def create_app(env=None, start_poller=True):
         return simple('release', 'id')
 
     # ------------------------------------------------------------ protection (DECK › Schutzprofile): view and previews read only; applying is
-    # /api/do with prf:/sup:/dvt: and /api/release - the firewall checks everything again (sarahact.py), the app decides nothing itself
+    # /api/do with prf:/sup: and /api/release - the firewall checks everything again (sarahact.py), the app decides nothing itself
     def protect_call(**kw):
         g = guard(False)
         if g:
@@ -358,7 +359,7 @@ def create_app(env=None, start_poller=True):
     @app.get('/api/logs/rules')
     def logs_rules():
         def run():
-            if time.time() - rulemap['t'] > 600:
+            if time.time() - rulemap['t'] > 60:
                 try:
                     rulemap['v'] = (opn.command('rulemap') or {}).get('rules') or {}
                     rulemap['t'] = time.time()
@@ -485,6 +486,7 @@ def create_app(env=None, start_poller=True):
     if start_poller:
         poller.start()
         if analyzer:
+            analyzer.k2source = lambda: opn.command('rulemap')           # os-scdeck 1.89.7: core 2 lines get their policy (k2_relabel)
             analyzer.start()
             threading.Thread(target=analyzer.feeder.run, args=(opn, analyzer, threading.Event()), daemon=True, name='feeder').start()
         if runner:

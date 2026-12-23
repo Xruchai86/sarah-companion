@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Draws the app icons from the REAL core animation (sarah.js) with headless Chromium. Run once; the PNGs are checked in."""
 import os, sys
 from playwright.sync_api import sync_playwright

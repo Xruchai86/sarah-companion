@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Delivery: a real web push (VAPID, aes128gcm) to a stand-in push service, decrypted the way a browser does it; ntfy; the poll clock end to end."""
 import base64, json, os, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer

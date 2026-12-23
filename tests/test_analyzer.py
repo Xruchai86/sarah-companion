@@ -1,7 +1,8 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """The Analyzer: receives the lines syslog-ng of the firewall sends (format of os-scdeck analyzer.py), over TLS with its own certificate
 (the client pins exactly that one, like syslog-ng with ca-file), only from allowed addresses; stores Suricata events via DuckDB's JSON reader
 and system lines; counts bad, overlong and refused input; retention by days and by size; the app shows the status (login needed)."""
-import json, os, socket, ssl, time
+import datetime, json, os, socket, ssl, time
 import duckdb
 import pytest
 from app.analyzer import Analyzer
@@ -61,8 +62,12 @@ def send(a, payload, pin=True):
 
 
 def test_tls_receive_and_store(an):
+    # The writer performs a real retention pass after its first batch. Keep the
+    # fixtures within that window while preserving the original +0200 offset.
+    recent = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)
+    shift = (recent - datetime.date(2026, 10, 16)).days * 86400
     start(an)
-    send(an, lines())
+    send(an, [line.replace(b'2026-10-16T', recent.isoformat().encode() + b'T') for line in lines()])
     wait(an, 5)
     st = an.status()
     assert st['tables']['eve']['rows'] == 3 and st['tables']['sys']['rows'] == 1 and st['tables']['fw']['rows'] == 1, st['tables']   # filterlog is parsed into fw (1.3.0)
@@ -72,7 +77,7 @@ def test_tls_receive_and_store(an):
         sysr = an.con.execute("SELECT program, msg FROM sys ORDER BY t").fetchall()
         fwr = an.con.execute("SELECT action, src, dport FROM fw").fetchall()
     assert rows[0][:4] == ('tls', '192.168.1.20', 443, 'www.example.org') and rows[1][4:7] == ('ET MALWARE Possible C2 Beacon', 1, 'allowed') and rows[2][3] == 'pkg.example'
-    assert abs(rows[0][7] - 1792127760.123456) < 0.001, 'eve time with offset +0200 is stored as UTC epoch'
+    assert abs(rows[0][7] - (1792127760.123456 + shift)) < 0.001, 'eve time with offset +0200 is stored as UTC epoch'
     assert fwr == [('block', '203.0.113.9', 22)] and sysr[0][0] == 'audit'
 
 

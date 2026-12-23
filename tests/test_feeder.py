@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Analyzer mode, the Companion's half: the Feeder picks tls/http and alerts out of each stored batch, sums up records of inside devices only
 once the firewall named its own addresses, keeps its buffers bounded, delivers through the fixed command `feed` with the firewall's input
 rules, counts failures, and delivers nothing while no lines arrive. The firewall's half (sarah.py feed) is tested in the DECK's t_feed."""
@@ -93,3 +94,17 @@ def test_the_command_has_a_size_limit():
     with pytest.raises(OpnError):
         check_command('feed', 'x' * (8 * 1024 * 1024 + 1))
     assert check_command('feed', '{}') == '{}'
+
+
+def test_quic_names_are_distinct_from_tls_and_keep_nat_ports(an):
+    def quic(i, src='192.168.1.20', sni='www.example.org', proto='UDP'):
+        return ev(i, src=src, event_type='quic', proto=proto, tls=None, quic={'sni': sni})
+    an.feeder.own = {'10.0.3.15'}
+    an.flush([ev(1), quic(2), quic(3), quic(4, '10.0.3.15'), quic(5, '10.0.3.15'),
+              quic(6, sni=None), quic(7, proto='TCP')])
+    p = an.feeder.payload()['tls_http']
+    device = [r for r in p if r['src_ip'] == '192.168.1.20']
+    assert len(device) == 2 and {r['event_type']: r['_n'] for r in device} == {'tls': 1, 'quic': 2}
+    q = next(r for r in device if r['event_type'] == 'quic')
+    assert q['quic'] == {'sni': 'www.example.org'} and 'http' not in q and 'tls' not in q
+    assert {r['src_port'] for r in p if r['src_ip'] == '10.0.3.15'} == {50004, 50005}

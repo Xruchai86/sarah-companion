@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Talks to the S.A.R.A.H. API of the firewall: /api/scdeck/stats/sarah (GET = status, POST cmd=... value=...).
 
   - Only a FIXED set of commands can be sent, each with the same input rules the firewall applies itself (StatsController::sarahArgs).
@@ -20,7 +21,7 @@ import urllib.parse
 
 PATH = '/api/scdeck/stats/sarah'
 PATH_PROTECT = '/api/scdeck/stats/protect'     # read only: status and previews (os-scdeck 0.79 adds it to the app's right)
-ID_ACTION = re.compile(r'(iso:[0-9a-fA-F.:]{3,45}:\d{1,12}|rul:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|dns:(rdr|doh|dohcore|dot)|shp:apply|ids:(alert|off):\d{1,10}|ids:sets|hrd:(dnssec|rebind|wan_blockpriv|wan_blockbogons|tlslog|evelimit)|prf:[a-z0-9_]{1,32}:(basis|standard|streng)|dvt:(apply|now|zen)|sup:(basis|standard|streng)|tsk:[0-9]{1,6}|cat:[a-z0-9-]{1,40}|pol:(([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9a-fA-F.:]{3,45}))')
+ID_ACTION = re.compile(r'(iso:[0-9a-fA-F.:]{3,45}:\d{1,12}|rul:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|dns:(rdr|doh|dohcore|dot)|shp:apply|ids:(alert|off):\d{1,10}|ids:sets|hrd:(dnssec|rebind|wan_blockpriv|wan_blockbogons|tlslog|evelimit)|prf:[a-z0-9_]{1,32}:(basis|standard|streng)|sup:(basis|standard|streng)|tsk:[0-9]{1,6}|cat:[a-z0-9-]{1,40}|pol:(([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9a-fA-F.:]{3,45}))')
 ID_JOURNAL = re.compile(r'\d{1,6}')
 CASE = re.compile(r'(new|progress|done|false):\d{1,12}')
 HOSTNAME = re.compile(r'(?=.{1,200}$)([a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z0-9-]{2,63}')
@@ -61,7 +62,7 @@ def check_command(cmd, value='', key=None):
     """-> value to send, or raises OpnError. Mirrors the firewall's own input rules."""
     value = '' if value is None else str(value)
     if cmd == 'deckset':                                       # the two DECK settings of the protection page (os-scdeck 0.79)
-        if not ((key == 'dvtzen' and value in ('on', 'off')) or (key in ('pskip', 'dvtskip') and PSKIP.fullmatch(value))):
+        if not (key == 'pskip' and PSKIP.fullmatch(value)):
             raise OpnError('Ungültige Einstellung.', 'input')
         return value
     if cmd in ('analyze', 'tasks', 'inv', 'noaus', 'incidents', 'rulemap', 'job', 'apps'):

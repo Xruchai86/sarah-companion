@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
 /* S.A.R.A.H. - the core: a rotating network sphere with an energy core and data streams flowing in.
    SarahCore(canvas, {state, mini})   states: off | calm | think | alert | act
    api: setState(name), pulse(), pause(bool), stop()

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Everything that has to survive a restart lives in one folder (/data): a JSON file written atomically (temp file + rename, mode 600),
 the session secret and the VAPID key for web push. Nothing here is the firewall's key: that stays in the environment."""
 import copy

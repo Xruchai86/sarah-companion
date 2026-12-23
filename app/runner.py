@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """S.A.R.A.H.'s model questions, asked from here (os-scdeck jobs.py, 0.63+): the firewall keeps the questions, the check of every answer
 against its facts, the level rules and every action; the Companion only does the waiting for the model.
 

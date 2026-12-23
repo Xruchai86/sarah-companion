@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
 :root {
   --bg: #050912; --bg2: #08101d; --panel: #0b1424; --panel2: #0f1b30; --line: #16314a; --line2: #1f4565;
   --text: #dbe7f3; --text2: #8aa3bb; --text3: #5f7890;
@@ -150,4 +151,11 @@ pre.fp { font: 12px/1.5 var(--mono); word-break: break-all; white-space: pre-wra
 .lt td[data-c=t] { white-space: nowrap; }
 .lv { background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; } .lv:hover { color: var(--cyan); text-decoration: underline; }
 pre.raw { max-height: 50vh; overflow: auto; white-space: pre-wrap; }
-@media (max-width: 899px) { .lt th:nth-child(n+5), .lt td:nth-child(n+5):not(:last-child) { display: none; } }
+.lt .subsrc { display: none; color: var(--text2); font-size: 11.5px; }
+.lt .chip { white-space: nowrap; overflow-wrap: normal; }
+@media (max-width: 899px) {
+  .lt:not(.k-app) th:nth-child(n+5), .lt:not(.k-app) td:nth-child(n+5):not(:last-child) { display: none; }
+  /* connections: time, action, name with the device below it - everything else waits in the detail */
+  .lt.k-app th:nth-child(2), .lt.k-app td:nth-child(2), .lt.k-app th:nth-child(4), .lt.k-app td:nth-child(4), .lt.k-app th:nth-child(n+6), .lt.k-app td:nth-child(n+6):not(:last-child) { display: none; }
+  .lt .subsrc { display: block; }
+}

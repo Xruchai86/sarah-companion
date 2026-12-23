@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """Monitoring over the Analyzer's logs (Panorama / FortiAnalyzer style) on a real DuckDB: the firewall log is parsed on arrival the way
 OPNsense itself reads it (ref/core scripts/filter/read_log.py), 1.2.0 text lines are migrated; the four log types with filters (time, text,
 fields, networks, negation, wildcard), paging, detail, summary, CSV without spreadsheet formulas; nothing from a request becomes SQL."""
@@ -47,6 +48,43 @@ def test_filterlog_is_parsed_like_opnsense_reads_it():
     i = parse_filterlog(FW_ICMP)
     assert i['proto'] == 'icmp' and i['sport'] is None and i['dport'] is None
     assert parse_filterlog('kein,firewall,log') is None and parse_filterlog('1,,,x,igc0,match,explode,in,4') is None
+
+
+def test_anchor_rule_gets_anchor_and_number():
+    # 1.8.6 / DECK 1.89.7: a rule inside the anchor "scdeck" (policy core 2) is logged with label 0 - '<anchor>:<subrulenr>' instead
+    a = parse_filterlog('1,671,scdeck,0,vlan0.20,match,block,in,4,0x0,,64,0,0,DF,17,udp,60,192.168.20.5,203.0.113.7,50000,443,40')
+    assert a['rid'] == 'scdeck:671' and a['rulenr'] == 1 and a['dport'] == 443
+    m = parse_filterlog('91,,,a250ad70b7a9c01eda71ed7482b793ab,vlan0.10,match,block,in,4,0x0,,64,0,0,DF,6,tcp,60,192.168.10.5,203.0.113.7,50000,443,0,S,1,,64240,,mss')
+    assert m['rid'] == 'a250ad70b7a9c01eda71ed7482b793ab', 'main rule set: the label stays'
+
+
+def test_anchor_lines_get_the_policy_of_their_time(tmp_path):
+    # DECK 1.89.7 review: pf numbers the anchor anew on every load - a stored 'scdeck:2' named today's policy for last week's line.
+    # k2_relabel rewrites it to the label valid at the line's time (the firewall's load states); newer than the firewall's answer,
+    # older than its oldest state or unknown numbers keep their number; whole hours only inside one state
+    a = Analyzer(str(tmp_path), {'ANALYZER_PORT': '0'}, default_allow='127.0.0.1')
+    T0 = int(NOW // 3600) * 3600 - 4 * 3600
+
+    def fl(t, n):
+        iso = time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(t))
+        return ('S %s filterlog 1,%d,scdeck,0,vlan0.20,match,block,in,4,0x0,,64,0,0,DF,17,udp,60,192.168.20.5,203.0.113.7,%d,53,40' % (iso, n, 40000 + t % 1000)).encode()
+    a.flush([fl(T0 - 600, 2), fl(T0 + 100, 2), fl(T0 + 3700, 2), fl(T0 + 3800, 9), fl(T0 + 7300, 2)])
+    a.rollup(now=T0 + 3 * 3600)
+    m = {'k2': [{'t': T0, 'rules': {'scdeck:2': 'K2:pnew'}}, {'t': T0 + 3600, 'rules': {'scdeck:2': 'K2:pa'}}], 'now': T0 + 7200}
+    a.k2source = lambda: m
+    assert a.k2_relabel(now=T0 + 7400) > 0
+    got = dict(a.con.execute('SELECT t, rid FROM fw').fetchall())
+    assert got[T0 + 100] == 'K2:pnew' and got[T0 + 3700] == 'K2:pa', got
+    assert got[T0 - 600] == 'scdeck:2', 'older than the oldest load state: unknown, not guessed'
+    assert got[T0 + 7300] == 'scdeck:2', 'newer than the firewall answer: waits for the next run'
+    assert got[T0 + 3800] == 'scdeck:9', 'a number the state does not know stays'
+    hours = dict(a.con.execute('SELECT h, rid FROM fw_h WHERE rid <> ?', ['scdeck:9']).fetchall())
+    assert hours.get(T0) == 'K2:pnew' and hours.get(T0 + 3600) == 'K2:pa', hours
+    asked = []
+    a.k2source = lambda: asked.append(1) or {}
+    a.con.execute("DELETE FROM fw WHERE rid LIKE 'scdeck:%'")
+    assert a.k2_relabel(now=T0 + 7400) == 0 and not asked, 'nothing waits: the firewall is not asked'
+    a.stop()
 
 
 def test_the_four_log_types(L):
@@ -99,7 +137,7 @@ def test_paging_detail_summary_csv(L):
     assert {x['v'] for x in L.summary('traffic', {})['top']['dport']} == {'22', '53', '443'}
     c = L.csv('app', {})
     lines = c.lstrip('﻿').splitlines()
-    assert lines[0].startswith('t;type;src') and len(lines) == 3 and "'=HYPERLINK" in c, 'a cell (here a user agent) that starts like a formula is neutralised'
+    assert lines[0].startswith('t;type;action;src;host;app') and len(lines) == 3 and "'=HYPERLINK" in c, 'a cell (here a user agent) that starts like a formula is neutralised'
     assert safe_cell('=1+1') == "'=1+1" and safe_cell('-2') == "'-2" and safe_cell('ok') == 'ok'
 
 

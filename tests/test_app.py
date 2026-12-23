@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """The server: login, throttle, cross-site protection, the fixed command list, input checks, push subscriptions (no SSRF), headers."""
 import json, time
 import pytest

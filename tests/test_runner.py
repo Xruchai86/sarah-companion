@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """The Companion asks the model for S.A.R.A.H. (firewall jobs.py): a job is followed through all its questions, a model failure goes back as
 an error (the firewall counts it), the request to Ollama is the firewall's own, only private model addresses, no redirects.
 The firewall's half is tested end to end in the DECK's t_jobs."""

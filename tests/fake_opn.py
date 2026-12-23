@@ -1,3 +1,4 @@
+# Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
 """A stand-in for the firewall: HTTPS (self-signed, exchangeable), HTTP Basic, and /api/scdeck/stats/sarah with the same input rules as
 StatsController::sarahArgs and answers shaped like the real ones (taken from sarah.status(), sarahact.view(), invest.listing(), the tasks)."""
 import base64
@@ -20,7 +21,7 @@ from cryptography.x509.oid import NameOID
 
 from tests import protect_sample
 
-ACTION_ID = re.compile(r'(iso:[0-9a-fA-F.:]{3,45}:\d{1,12}|rul:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|dns:(rdr|doh|dohcore|dot)|shp:apply|ids:(alert|off):\d{1,10}|ids:sets|prf:[a-z0-9_]{1,32}:(basis|standard|streng)|dvt:(apply|now|zen)|sup:(basis|standard|streng)|tsk:[0-9]{1,6}|cat:[a-z0-9-]{1,40}|pol:(([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9a-fA-F.:]{3,45}))')
+ACTION_ID = re.compile(r'(iso:[0-9a-fA-F.:]{3,45}:\d{1,12}|rul:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|dns:(rdr|doh|dohcore|dot)|shp:apply|ids:(alert|off):\d{1,10}|ids:sets|prf:[a-z0-9_]{1,32}:(basis|standard|streng)|sup:(basis|standard|streng)|tsk:[0-9]{1,6}|cat:[a-z0-9-]{1,40}|pol:(([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9a-fA-F.:]{3,45}))')
 
 
 def make_cert(cn='opnsense.test'):
@@ -156,7 +157,7 @@ class FakeOpn:
         return copy.deepcopy(self.protect)
 
     def do_protect(self, value):
-        """prf:/sup:/dvt: as sarahact.execute does them (only in the modes propose/auto), journal entry for the way back"""
+        """prf:/sup: as sarahact.execute does them (only in the modes propose/auto), journal entry for the way back"""
         if self.status['config'].get('mode') not in ('propose', 'auto'):
             return {'error': 'S.A.R.A.H. ist nicht im Modus „Vorschlagen“ oder „Autonom“'}
         p, now = self.protect, int(time.time())
@@ -173,20 +174,6 @@ class FakeOpn:
         elif kind == 'sup':
             e = self.add_action(type='idspol', who='du', active=True, descr='Suricata-Policies nach Ziel: ' + rest, level=rest)
             p['idspol'].update(level=rest, entry=e['id'], entry_t=now)
-        elif rest == 'zen':
-            if p['divert']['state'] != 'active':
-                return {'error': 'Divert ist nicht aktiv - die Auswahl gilt beim nächsten Umstellen'}
-            for r in p['divert']['in']:
-                if r['zen']:
-                    r['divert'] = p['divert']['zen_layer']
-            p['divert']['extra'] = []
-        elif rest == 'now':
-            if p['divert']['state'] != 'pending':
-                return {'error': 'Divert wartet nicht auf eine Aktivierung'}
-            p['divert']['state'] = 'active'
-        else:
-            e = self.add_action(type='divert', who='du', active=True, descr='Suricata auf Divert (IPS) umstellen')
-            p['divert'].update(state='pending', entry=e['id'])
         return dict(copy.deepcopy(self.status), ok=True)
 
     def release_protect(self, ident):
@@ -242,7 +229,7 @@ class FakeOpn:
         if cmd in ('do', 'dismiss'):
             if not ACTION_ID.fullmatch(value):
                 return {'error': 'invalid action id'}
-            if cmd == 'do' and value[:4] in ('prf:', 'sup:', 'dvt:'):
+            if cmd == 'do' and value[:4] in ('prf:', 'sup:'):
                 return self.do_protect(value)
             props = self.status['act']['proposals']
             hit = [p for p in props if p['id'] == value]
@@ -262,18 +249,13 @@ class FakeOpn:
             hit[0]['undone'] = True
             self.release_protect(int(value))
             return {'ok': True}
-        if cmd == 'deckset':                                     # StatsController::sarahArgs (0.79): dvtzen on|off, pskip none|zone,zone
+        if cmd == 'deckset':                                     # StatsController::sarahArgs : pskip none|zone,zone
             key = form.get('key', '')
-            if not ((key == 'dvtzen' and value in ('on', 'off')) or (key in ('pskip', 'dvtskip') and re.fullmatch(r'none|[a-z0-9_]{1,32}(,[a-z0-9_]{1,32}){0,63}', value))):
+            if not (key == 'pskip' and re.fullmatch(r'none|[a-z0-9_]{1,32}(,[a-z0-9_]{1,32}){0,63}', value)):
                 return {'error': 'invalid setting'}
-            if key == 'dvtzen':
-                d = self.protect['divert']
-                d['zen_layer'] = value == 'on'
-                d['extra'] = [r['uuid'] for r in d['in'] if r['zen'] and r['divert'] and not d['zen_layer']]
-            else:
-                off = [] if value == 'none' else value.split(',')
-                for c in self.protect['choose']:
-                    c['skip'] = c['key'] in off
+            off = [] if value == 'none' else value.split(',')
+            for c in self.protect['choose']:
+                c['skip'] = c['key'] in off
             return {'ok': True, 'settings': {key: value}}
         if cmd in ('apps', 'appdev'):                            # shaped like l7.status() of os-scdeck (Zenarmor source)
             dev = {'key': '0a:00:27:00:00:04', 'ip': '192.168.1.20', 'start': now - 30 * 86400, 'learning': False, 'apps': 2, 'unknown_share': 0.1, 'risk': 2, 'oldtls': []}
