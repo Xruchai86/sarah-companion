@@ -1,14 +1,15 @@
 # S.A.R.A.H. Companion
 
-Die Web-App für die KI-Wächterin deiner Firewall. Auf dem Handy und am Desktop, installierbar wie eine App.
+Die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Für Handy und Desktop, installierbar wie eine App.
 
-- **Kern** – derselbe Kern wie in OPNsense, mit Lage, Fakten und dem Verlauf der letzten Analysen. „Jetzt analysieren“ per Fingertipp.
-- **Aufträge** – gib ihr Aufgaben: *„Prüfe, warum das Gerät kamera-hof Probleme macht“*. Auch per Sprache. Sie antwortet mit dem, was sie in den Daten findet, und bietet Maßnahmen an, die **du** bestätigst.
-- **Befunde** – ihre Untersuchungen (was sie sich angesehen hat, Urteil, Plan) und ihre Verbesserungsvorschläge. Ein Gerät kannst du selbst untersuchen lassen.
-- **Monitor** – die Protokolle der Firewall wie in Panorama oder FortiAnalyzer: Bedrohungen mit Virenfunden, Anwendungen (je Gerät und jede Verbindung mit Regel und Grund), Firewall-Verkehr, System. Zeitraum, Suche, Filter per Antippen eines Werts („ohne“ schließt aus), Verlauf und Top-Listen, Details mit Rohdaten, CSV. Braucht den Analyzer (5b).
-- **Vorfälle** – wie im DECK: Risikowert, Quellen, Zeitverlauf, „Warum dieser Wert“; Status setzen, Notizen, an S.A.R.A.H. übergeben. Eine Meldung über einen Vorfall öffnet direkt diese Ansicht.
-- **Aktionen** – was sie getan hat, mit Probezeit und **Veto**. Dazu der **Not-Aus**.
-- **Meldungen** – nach einem Scan, der nicht ruhig ist; bei einem Vorfall; wenn sie selbst gehandelt hat; wenn etwas auf dich wartet; wenn die Firewall nicht erreichbar ist. **Ein ruhiger Scan meldet sich nie.** Mit Ruhezeiten.
+- **Kern**: die Lage wie in OPNsense, mit Fakten und dem Verlauf der letzten Analysen. „Jetzt analysieren“ per Fingertipp.
+- **Aufträge**: Gib ihr Aufgaben, zum Beispiel *„Prüfe, warum das Gerät kamera-hof Probleme macht“*. Auch per Sprache. Sie antwortet mit dem, was sie in den Daten findet, und bietet Maßnahmen an, die **du** bestätigst.
+- **Befunde**: ihre Untersuchungen (was sie sich angesehen hat, Urteil, Plan) und ihre Verbesserungsvorschläge. Ein Gerät kannst du selbst untersuchen lassen.
+- **Monitor**: die Protokolle der Firewall an einem Ort. Bedrohungen mit Virenfunden, Anwendungen (je Gerät und jede Verbindung mit Regel und Grund), Firewall-Verkehr, System. Zeitraum, Suche, Filter per Antippen eines Werts („ohne“ schließt aus), Verlauf und Top-Listen, Details mit Rohdaten, CSV. Braucht den Analyzer (5b).
+- **Vorfälle**: wie im DECK mit Risikowert, Quellen, Zeitverlauf und „Warum dieser Wert“. Status setzen, Notizen, an S.A.R.A.H. übergeben. Eine Meldung über einen Vorfall öffnet direkt diese Ansicht.
+- **Aktionen**: was sie getan hat, mit Probezeit und **Veto**. Dazu der **Not-Aus**.
+- **Wochenbericht** (ab 1.10.0, Plugin ab 2.0.31): Vorfälle, neue Geräte, gesperrte Verbindungen und Änderungen der letzten Woche, unter *Mehr*. Ab Werk aus. Einschalten im DECK unter *Einstellungen › Wochenbericht*.
+- **Meldungen**: nach einem Scan, der nicht ruhig ist; bei einem Vorfall; wenn sie selbst gehandelt hat; wenn etwas auf dich wartet; wenn die Firewall nicht erreichbar ist. **Ein ruhiger Scan meldet sich nie.** Mit Ruhezeiten.
 
 ```
 Handy / Desktop  ──https──►  Companion (Docker)  ──https + API-Schlüssel──►  OPNsense (Plugin os-scdeck)
@@ -197,11 +198,11 @@ Willst du sie nicht ins Internet stellen: Erreichbar nur im Heimnetz oder über 
 ## 4. Auf dem Handy
 
 1. Adresse öffnen, Passwort eingeben.
-2. **Android (Chrome):** Menü › *App installieren* – oder *Mehr › App › Installieren*.
+2. **Android (Chrome):** Menü › *App installieren* oder *Mehr › App › Installieren*.
    **iPhone/iPad (Safari, ab iOS 16.4):** Teilen › *Zum Home-Bildschirm*. Erst dann sind Push-Meldungen möglich.
 3. *Mehr › Benachrichtigungen › Einschalten*, Erlaubnis geben, mit *Test* prüfen.
 
-## 5. Wann sie dich anstupst
+## 5. Wann eine Meldung kommt
 
 | Meldung | Wann |
 |---|---|
@@ -210,6 +211,7 @@ Willst du sie nicht ins Internet stellen: Erreichbar nur im Heimnetz oder über 
 | Eingriff | S.A.R.A.H. hat selbst gehandelt (mit Hinweis aufs Veto) oder ein Eingriff schlug fehl. |
 | Untersuchung | Ergebnis *verdächtig* oder *gefährlich*. |
 | Wartet auf dich | Ein neuer Vorschlag braucht deine Entscheidung. |
+| Wochenbericht | Montags, sobald er fertig ist. Nur wenn er im DECK eingeschaltet ist (Plugin ab 2.0.31). |
 | Firewall nicht erreichbar | Seit 10 Minuten keine Verbindung, und wenn sie wieder da ist. Ein **geändertes Zertifikat** sofort. |
 
 Beim ersten Start meldet sie nichts Altes (nur ab jetzt). In den **Ruhezeiten** kommt nur ein Alarm durch; alles andere wartet und kommt als **eine** Sammelmeldung. Auf dem Startbildschirm zeigt die App die Zahl der wartenden Vorschläge als Zähler am Symbol (wo das Gerät es kann).
@@ -224,7 +226,7 @@ Sperren, Virenfunde), das Firewall-Protokoll und Anmeldungen. Gesendet wird von 
 3. In OPNsense **DECK › Einstellungen › Analyzer**: Adresse des Unraid-Servers, Port 6514, TLS, das Zertifikat einfügen, speichern.
 4. Unter **Mehr › Analyzer** steigen „empfangen“ und „geschrieben“. In OPNsense zeigt der Reiter, was übergeben, wartend und verworfen ist.
 
-- **Anwendungen, Regeln und Virenfunde** (ab 1.9.0, Plugin nach 2.0.29): Im DECK unter Einstellungen › Analyzer den Haken
+- **Anwendungen, Regeln und Virenfunde** (ab 1.9.0, Plugin ab 2.0.30): Im DECK unter Einstellungen › Analyzer den Haken
   **„Anwendungen (Proxy, nDPI)“** setzen und speichern. Bei einer bestehenden Einrichtung ist er zuerst aus. Ohne ihn zeigt „Anwendungen › Je Gerät“
   trotzdem alles, „Verbindungen“ bleibt leer und sagt, warum. Suricata sieht seit Plugin 2.0 nur noch Richtlinien mit IPS-Profil.
 - Die Firewall behält ihr Verbindungsprotokoll höchstens 7 Tage. Hier bleiben die Zeilen `ANALYZER_DAYS` (30 Tage) und Stundenwerte 400 Tage. Wer das
@@ -251,7 +253,7 @@ Weil der Container den Schlüssel hält, ist die Oberfläche das Ziel. Deshalb:
 - Ein Push-Abo darf nur auf bekannte Push-Dienste zeigen (keine internen Adressen).
 - Zertifikat der Firewall gemerkt; bei Abweichung wird nichts gesendet.
 - Strenge Sicherheitsrichtlinie (CSP, keine fremden Ressourcen, kein Inline-Skript), der Text von Firewall und Sprachmodell wird nie als HTML ausgewertet.
-- Der Container läuft ohne Root, nur `/data` ist beschreibbar. Dort liegen Zertifikat-Fingerabdruck, Push-Geräte, Einstellungen und der Push-Schlüssel (alle Rechte 600), **nicht** der Firewall-Schlüssel.
+- Der Container läuft ohne Root, nur `/data` ist beschreibbar. Dort liegen Zertifikat-Fingerabdruck, Push-Geräte, Einstellungen und der Push-Schlüssel (alle Rechte 600) sowie die Protokolle (Ordner mit Rechten 700), **nicht** der Firewall-Schlüssel.
 - Tipp: Stelle zusätzlich Authentik/Forward-Auth davor, wenn du sie von außen erreichbar machst.
 
 ## 7. Fehlersuche
@@ -279,9 +281,9 @@ Im DECK-Repository läuft die Reihe mit `python test/run_all.py --companion`; si
 
 Geprüft: Analyzer-Empfang über TLS mit echter DuckDB (Absender-Prüfung, zu lange Zeilen, volle Warteschlange, Aufbewahrung nach Tagen und Größe), Vorfälle mit allen Eingabeprüfungen, Zertifikat-Merken und -Ablehnen gegen eine nachgebaute Firewall (echtes TLS), jede Eingabeprüfung, alle Meldungsfälle als reine Funktion, **echter Web Push mit VAPID, verschlüsselt und im Test wie vom Browser entschlüsselt**, die komplette Oberfläche in Chromium (Handy- und Desktop-Maße, Ausfälle, Offline-Start, Zertifikatswechsel, Skript-Einschleusung durch Modelltext).
 
-## 9. Ehrliche Grenzen
+## 9. Grenzen
 
-- **Nicht gegen deine echte Firewall und nicht auf einem echten Handy getestet.** Die Firewall ist nachgebaut (Formen aus dem Quelltext des Plugins), Push-Dienste von Google/Mozilla/Apple sind nachgebaut. Ob eine Nachricht bei deinem Gerät ankommt, zeigt erst dein *Test*-Knopf.
-- Das Docker-Image baut hier mit buildah aus demselben Dockerfile (ab 1.9.0) und startet. Mit Docker selbst baut es erst GitHub. Nachgestellt und geprüft habe ich die Schritte des Dockerfiles in einer frischen Umgebung (genau derselbe `pip install`, nur der Ordner `app`, Start mit `python -m app`, alle Dateien werden ausgeliefert) und den Test-Job des Workflows (191 Tests). Der Lauf auf GitHub selbst ist nicht geprüft.
+- **Die Tests laufen gegen eine nachgebaute Firewall und nachgebaute Push-Dienste**, nicht gegen eine echte Firewall und nicht auf einem echten Handy. Ob eine Nachricht bei deinem Gerät ankommt, zeigt erst der Knopf *Test*.
+- Geprüft ist das Image mit buildah aus demselben Dockerfile (Bau, Start, Selbsttest), nicht mit Docker. Das übernimmt erst der Lauf auf GitHub, der vor dem Bau alle Tests ausführt.
 - Einstellungen von S.A.R.A.H. (Autonomie, Modell) änderst du weiterhin in der Firewall; die App zeigt sie nur.
 - Gerätenamen zeigt die App nur für Adressen, die in Vorschlägen, Protokoll oder der Untersuchungs-Warteschlange vorkommen (die Firewall liefert sie mit, ab Plugin 0.31); der App-Zugang ist bewusst auf die S.A.R.A.H.-Schnittstelle begrenzt und liest keine Geräteliste. Ohne Namen steht die Adresse da.

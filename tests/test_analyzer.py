@@ -237,3 +237,12 @@ def test_hourly_values_keep_the_overview_after_the_single_rows_are_gone(tmp_path
     assert L.summary('traffic', {'from': now - 300 * 86400, 'to': now}, now)['from'] == now - 300 * 86400, 'the overview may span 300 days'
     r = L.search('traffic', {'from': now - 300 * 86400, 'to': now}, now)
     assert r['clamped'], 'the list of single rows shows the last 90 days of a longer span (the overview covers it all)'
+
+
+def test_the_log_folder_is_closed_for_other_users_also_after_an_update(tmp_path):
+    d = tmp_path / 'analyzer'
+    d.mkdir()
+    d.chmod(0o755)                                                 # as versions before 1.10 left it
+    a = Analyzer(str(tmp_path), {'ANALYZER_PORT': '0'}, default_allow='127.0.0.1')
+    a.con.close()
+    assert os.name == 'nt' or d.stat().st_mode & 0o777 == 0o700

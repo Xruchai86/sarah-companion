@@ -115,6 +115,10 @@ class Analyzer:
     def __init__(self, data_dir, env, default_allow=''):
         self.dir = os.path.join(data_dir, 'analyzer')
         os.makedirs(self.dir, exist_ok=True)
+        try:
+            os.chmod(self.dir, 0o700)                             # the logs are nobody else's business (a shared appdata folder)
+        except OSError:
+            pass                                                  # not our folder: the logs still have to be written
         self.port = int(env.get('ANALYZER_PORT', '6514') or 0)
         self.tls = env.get('ANALYZER_TLS', 'on') != 'off'
         self.days = max(1, int(env.get('ANALYZER_DAYS', '30') or 30))

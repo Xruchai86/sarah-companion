@@ -331,7 +331,7 @@ def create_app(env=None, start_poller=True):
             return g
         return jsonify(analyzer.status() if analyzer else {'off': True})
 
-    # ------------------------------------------------------------ monitoring (Panorama / FortiAnalyzer style): logs with filters
+    # ------------------------------------------------------------ monitoring: logs with filters
     def logs_call(fn):
         g = guard(False)
         if g:

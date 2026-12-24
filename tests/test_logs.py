@@ -1,5 +1,5 @@
 # Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
-"""Monitoring over the Analyzer's logs (Panorama / FortiAnalyzer style) on a real DuckDB: the firewall log is parsed on arrival the way
+"""Monitoring over the Analyzer's logs on a real DuckDB: the firewall log is parsed on arrival the way
 OPNsense itself reads it (ref/core scripts/filter/read_log.py), 1.2.0 text lines are migrated; the four log types with filters (time, text,
 fields, networks, negation, wildcard), paging, detail, summary, CSV without spreadsheet formulas; nothing from a request becomes SQL."""
 import json, time

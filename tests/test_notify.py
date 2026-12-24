@@ -179,3 +179,29 @@ def test_names_are_used_where_there_is_one_and_the_address_where_there_is_not():
     assert 'kamera-hof (192.168.1.90) isolieren' in text and 'kamera-hof (192.168.1.90). Ein Veto' in text, text
     assert 'Richtlinie für 192.168.2.21' in text, 'no name known: the address'
     assert decide(seen, st(), None, P, NOW + 60)[0] == [] and decide(seen, dict(st(), names='kaputt'), None, P, NOW + 70)[0] == [], 'a broken names field does not break anything'
+
+
+def test_weekly_report_is_announced_once():
+    week = {'t': NOW, 'from': NOW - 7 * 86400, 'lines': [['Vorfälle', '1 Vorfälle, 2 Beobachtungen: kamera-hof'], ['Neue Geräte', '3']]}
+    seen = baseline()
+    notes, seen2 = decide(seen, st(week=week), None, P, NOW + 60)
+    assert kinds(notes) == ['weekly'] and notes[0]['tab'] == 'more' and 'kamera-hof; Neue Geräte: 3' in notes[0]['body']
+    assert decide(seen2, st(week=week), None, P, NOW + 120)[0] == [], 'the same report is never announced twice'
+    off = copy.deepcopy(P); off['events']['weekly'] = False
+    assert decide(seen, st(week=week), None, off, NOW + 60)[0] == []
+    old = {k: v for k, v in seen.items() if k != 'week_t'}         # state of an app before 1.10: a report that is already there is old news
+    assert decide(old, st(week=week), None, P, NOW + 60)[0] == []
+    assert decide(seen, st(), None, P, NOW + 60)[0] == [], 'a firewall without the report'
+    first = decide(baseline(), st(), None, P, NOW)[1]              # an older firewall for weeks, then the update and the first report
+    assert kinds(decide(first, st(week=week), None, P, NOW + 60)[0]) == ['weekly']
+
+
+def test_a_firewall_without_or_with_a_broken_report_changes_nothing():
+    last = {'t': NOW + 50, 'ok': True, 'level': 'alert', 'summary': 'Neu'}
+    want = decide(baseline(), st(last=last), None, P, NOW + 60)
+    assert kinds(want[0]) == ['scan']
+    for week in (None, 'kaputt', [], {}, {'t': 'x', 'lines': []}, {'t': NOW}, {'t': NOW, 'lines': 'x'}, {'t': None, 'lines': None}):
+        got = decide(baseline(), st(last=last, week=week), None, P, NOW + 60)
+        assert got == want, week
+    odd = {'t': NOW, 'lines': [['Neue Geräte', '3'], 'x', ['zu', 'viel', 'davon'], None]}
+    assert decide(baseline(), st(week=odd), None, P, NOW + 60)[0][0]['body'] == 'Neue Geräte: 3'

@@ -204,6 +204,12 @@ def run():
         page.click('.tabbar [data-v=more]'); page.wait_for_selector('#moreBody .card'); page.wait_for_timeout(400)
         fp = page.inner_text('pre.fp')
         ok('127.0.0.1' in text(page, '#moreBody') and fp.count(':') == 31 and 'verbunden' in text(page, '#moreBody'), 'Verbindungskarte mit Adresse und Fingerabdruck')
+        ok(page.locator('[data-week]').count() == 0 and page.locator('[data-pref=weekly]').count() == 1, 'Firewall ohne Wochenbericht: keine Karte, der Schalter nennt das nötige Paket')
+        for week in (None, 'kaputt', {'t': NOW()}, {'t': NOW(), 'lines': 'x'}):
+            ctl('status', patch={'week': week}); refresh(page)
+            ok(page.locator('[data-week]').count() == 0 and page.locator('#moreBody .card').count() > 3, 'kein lesbarer Bericht (%s): die Seite bleibt ganz' % str(week)[:20])
+        ctl('status', patch={'week': {'t': NOW(), 'from': NOW() - 7 * 86400, 'manual': False, 'lines': [['Vorfälle', '1 Vorfälle, 2 Beobachtungen: <b>kamera</b>'], ['Neue Geräte', '3: drucker'], ['Gesperrt', '12.345 Verbindungsversuche']]}}); refresh(page)
+        wk = text(page, '[data-week]'); ok('Wochenbericht' in wk and ' bis ' in wk and '<b>kamera</b>' in wk and '12.345' in wk, 'Wochenbericht mit Zeitraum und Zeilen, Namen als Text')
         page.screenshot(path=SHOTS + '/mobil-mehr.png')
         page.click('[data-pref=scan]'); page.wait_for_timeout(500)
         ok(ctl('prefs')['prefs']['events']['scan'] is False, 'ein Schalter ändert die Einstellung auf dem Server')

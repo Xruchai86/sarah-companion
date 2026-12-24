@@ -30,7 +30,7 @@ try:
     ok(s['status']['level'] == 'calm' and s['pin']['fp'] and s['push']['key'], 'Stand von der Firewall, Zertifikat gemerkt, Push-Schlüssel erzeugt')
     ok(call('/api/task', {'text': 'Rauchtest'})['ok'], 'ein Auftrag geht durch')
     files = {f: oct(os.stat(os.path.join(data, f)).st_mode & 0o777) for f in os.listdir(data)}
-    ok({'state.json', 'secret.key', 'vapid_private.pem'} <= set(files) and all(v == '0o600' for v in files.values()), 'Geheimnisse und Zustand liegen nur im Datenordner, alle mit Rechten 600: %s' % files)
+    ok({'state.json', 'secret.key', 'vapid_private.pem'} <= set(files) and all(v == ('0o700' if f == 'analyzer' else '0o600') for f, v in files.items()), 'Geheimnisse und Zustand liegen nur im Datenordner, Dateien mit Rechten 600, der Protokollordner mit 700: %s' % files)
     ok(fw.key not in open(os.path.join(data, 'state.json')).read() and fw.secret not in open(os.path.join(data, 'state.json')).read(), 'der Firewall-Schlüssel steht NICHT in den Daten (er bleibt in der Umgebung)')
     time.sleep(16)
     ok(p.poll() is None, 'der Abfrage-Takt läuft im Hintergrund, ohne dass der Prozess stirbt')

@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/xruchai86/sarah-companion/issues</Support>
   <Project>https://github.com/xruchai86/sarah-companion</Project>
-  <Overview>S.A.R.A.H. Companion: die Web-App fuer die KI-Waechterin deiner OPNsense-Firewall (Plugin os-scdeck). Lage mit dem S.A.R.A.H.-Kern, Auftraege, Untersuchungen, Aktionen mit Veto und Push-Meldungen fuer Handy und Desktop. Der Container haelt den API-Schluessel selbst, das Handy sieht ihn nie. Push und App-Installation brauchen https (z. B. Traefik davor).</Overview>
+  <Overview>S.A.R.A.H. Companion: die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Lage, Vorfaelle, Protokolle, Auftraege, Untersuchungen, Aktionen mit Veto und Push-Meldungen fuer Handy und Desktop. Der Container haelt den API-Schluessel selbst, das Handy sieht ihn nie. Push und App-Installation brauchen https (z. B. Traefik davor).</Overview>
   <Category>Network:Other Tools:</Category>
   <WebUI>http://[IP]:[PORT:8085]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/xruchai86/sarah-companion/main/sarah-companion.xml</TemplateURL>

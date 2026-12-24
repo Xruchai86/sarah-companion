@@ -1,5 +1,5 @@
 # Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
-"""Monitoring over the Analyzer's logs, like the Monitor tab of Palo Alto Panorama / Log View of FortiAnalyzer.
+"""Monitoring over the Analyzer's logs.
 
 Log types (each a fixed SQL source, columns from a fixed list - nothing from the browser ever becomes SQL text):
   threat    Suricata alerts and drops, virus finds         eve, type alert/drop/virus

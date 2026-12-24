@@ -184,7 +184,7 @@ class Opn:
         finally:
             conn.close()
         if r.status in (401, 403) and path != PATH:
-            raise OpnError('Die Firewall erlaubt der App die Schutz-Übersicht nicht. Das Recht „DECK: S.A.R.A.H. (Apps)“ umfasst sie ab os-scdeck 0.79 - bitte das Plugin aktualisieren.', 'auth')
+            raise OpnError('Die Firewall erlaubt der App die Schutz-Übersicht nicht. Das Recht „DECK: S.A.R.A.H. (Apps)“ umfasst sie ab os-scdeck 0.79. Bitte das Plugin aktualisieren.', 'auth')
         if r.status == 404 and path != PATH:
             raise OpnError('Die Schutz-Übersicht gibt es dort nicht. Sie braucht os-scdeck ab 0.79.', 'plugin')
         if r.status in (401, 403):

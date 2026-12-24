@@ -6,6 +6,7 @@
   action         she acted on her own (isolated a device, switched off a rule ...) - with the hint that a veto is possible
   investigation  an investigation came out "suspicious" or "dangerous"
   proposal       something is waiting for your decision
+  weekly         the weekly report of the firewall is there (only when it is switched on in the DECK)
   offline        the firewall has been out of reach for 10 minutes (and when it is back); a CHANGED certificate at once
 Quiet hours: only an alarm passes, the rest is held and arrives as ONE digest when they end.
 decide() is a pure function (no network, no clock): it gets what was seen last time and what the firewall says now."""
@@ -73,6 +74,14 @@ def note(kind, level, title, body, tab='core', tag=None):
     return {'kind': kind, 'level': level, 'title': clip(title, 90), 'body': clip(body, 220), 'tab': tab, 'tag': tag or kind}
 
 
+def week_of(st):
+    """(time, lines) of the firewall's weekly report; (0, []) without one: an older os-scdeck, switched off, or not readable"""
+    w = st.get('week')
+    if not isinstance(w, dict) or not isinstance(w.get('t'), (int, float)) or not isinstance(w.get('lines'), list):
+        return 0, []
+    return int(w['t']), [x for x in w['lines'] if isinstance(x, list) and len(x) == 2]
+
+
 def decide(seen, st, inv, prefs, now, error=None, error_kind=None):
     """-> (notes to send now, new seen). `st` is the status of the firewall (or None when it could not be read, then `error` says why)."""
     seen = copy.deepcopy(seen or {})
@@ -84,7 +93,7 @@ def decide(seen, st, inv, prefs, now, error=None, error_kind=None):
     if st is None:
         if error_kind == 'pin':
             if not seen.get('pin_sent') and ev.get('offline', True):
-                notes.append(note('offline', 'alert', 'Zertifikat der Firewall hat sich geändert', 'Es wird nichts mehr gesendet, bis du es in der App bestätigst. Sei vorsichtig: das kann auch ein Angriff im Netz sein.', 'more', 'cert'))
+                notes.append(note('offline', 'alert', 'Zertifikat der Firewall hat sich geändert', 'Es wird nichts mehr gesendet, bis du es in der App bestätigst. Vorsicht: Das kann auch ein Angriff im Netz sein.', 'more', 'cert'))
                 seen['pin_sent'] = True
         else:
             seen.setdefault('offline_since', now)
@@ -153,6 +162,12 @@ def decide(seen, st, inv, prefs, now, error=None, error_kind=None):
         notes.append(note('proposal', 'watch', 'Wartet auf dich: %s' % ('%d Vorschläge' % len(props) if len(props) > 1 else '1 Vorschlag'),
                           '; '.join(proposal_title(p, names) for p in props[:3]) + (' …' if len(props) > 3 else ''), 'core', 'proposal'))
     seen['proposals'] = ids
+
+    # ------------------------------------------------------------ 6. the weekly report (os-scdeck 2.0.31, off unless switched on there)
+    t, lines = week_of(st)
+    if t > int(seen.get('week_t', t)) and ev.get('weekly', True):
+        notes.append(note('weekly', 'calm', 'Wochenbericht', '; '.join('%s: %s' % (a, b) for a, b in lines), 'more', 'weekly'))
+    seen['week_t'] = max(t, int(seen.get('week_t') or 0))
 
     return _quiet_filter(notes, held, seen, prefs, now)
 

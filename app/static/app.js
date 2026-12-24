@@ -23,7 +23,7 @@
   var CAPV = { off: "aus", dry: "nur melden", on: "automatisch" };
   var MODES = { observe: "Beobachten", propose: "Vorschlagen", auto: "Autonom" };
   var EVENTS = [["scan", "Scan mit Befund", "Nach einem Scan, der nicht ruhig ist"], ["incident", "Vorfall", "Ein Vorfall öffnet sich"], ["action", "Eingriff von S.A.R.A.H.", "Mit Veto-Möglichkeit"],
-    ["investigation", "Untersuchung", "Verdächtig oder gefährlich"], ["proposal", "Wartet auf dich", "Ein Vorschlag braucht deine Entscheidung"], ["offline", "Firewall nicht erreichbar", "Und: Zertifikat geändert"]];
+    ["investigation", "Untersuchung", "Verdächtig oder gefährlich"], ["proposal", "Wartet auf dich", "Ein Vorschlag braucht deine Entscheidung"], ["weekly", "Wochenbericht", "Montags. Einschalten im DECK unter Einstellungen › Wochenbericht (ab Paket 2.0.31)"], ["offline", "Firewall nicht erreichbar", "Und: Zertifikat geändert"]];
   var CHIPS = ["Was hat sich in den letzten 24 Stunden geändert?", "Warum ist das Internet langsam?", "Welche Geräte verhalten sich ungewöhnlich?", "Sind alle DNS-Sperren aktiv?", "Prüfe, warum das Gerät "];
 
   var S = { me: null, data: null, err: null, cached: false, tasks: [], mounted: null, insightTab: "inv", skew: 0, busy: {}, fastUntil: 0, lastT: 0, lastAlert: false, installEvt: null, push: { supported: false }, timer: null };
@@ -50,6 +50,7 @@
     if (s < 60) return "gerade eben"; if (s < 3600) return "vor " + Math.round(s / 60) + " min"; if (s < 86400) return "vor " + Math.round(s / 3600) + " h"; return "vor " + Math.round(s / 86400) + " Tagen";
   }
   function clock(t) { var d = new Date(t * 1000), p = function (n) { return (n < 10 ? "0" : "") + n; }; return p(d.getHours()) + ":" + p(d.getMinutes()); }
+  function dayOf(t) { return new Date(t * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); }
   function dayClock(t) { var d = new Date(t * 1000); return nowS() - t > 72000 ? d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + clock(t) : clock(t); }
   function setHtml(el, html) { if (!el || el._h === html) return; el._h = html; el.innerHTML = html; }
   function slotOf(el) { return { set innerHTML(v) { setHtml(el, v); }, set className(v) { if (el && el.className !== v) el.className = v; }, set hidden(v) { if (el && el.hidden !== v) el.hidden = v; } }; }
@@ -181,7 +182,7 @@
   function propWhy(p) {
     if (p.blocked_reason) return "Wartet: " + esc(p.blocked_reason);
     if (p.type === "dns") return (p.affected && p.affected.length ? "Betrifft " + esc(p.affected.slice(0, 3).map(who).join(", ")) + (p.affected.length > 3 ? " …" : "")
-      : "Gerade fragt kein Gerät an der Firewall vorbei – vorbeugend: Geräte mit fest eingetragenem DNS (z. B. 8.8.8.8) landen dann trotzdem bei deinem Resolver und seinen Sperrlisten.") +
+      : "Gerade fragt kein Gerät an der Firewall vorbei. Vorbeugend: Geräte mit fest eingetragenem DNS (z. B. 8.8.8.8) landen dann trotzdem bei deinem Resolver und seinen Sperrlisten.") +
       (p.note ? " " + esc(p.note) : "");
     if (p.type === "isolate") return "Vorfall mit Wert " + esc(p.score) + " · " + esc((p.sources || []).join(", "));
     if (p.type === "shaper") return "Latenz unter Last +" + esc(p.add_ms) + " ms · " + esc(p.down_bw) + " / " + esc(p.up_bw) + " Mbit/s";
@@ -349,11 +350,14 @@
       (d.error ? '<p class="warnline" style="margin-top:8px">' + esc(d.error) + "</p>" : "") + '<p class="tiny" style="margin-top:8px">Letzter Kontakt ' + esc(ago(h.ok_t)) + " · Prüfung: " + (d.verify === "system" ? "Zertifikat der Zertifizierungsstelle" : "Fingerabdruck (selbst signiert)") + "</p>" +
       (pn ? '<pre class="fp">SHA-256 ' + esc(pn.fp) + "</pre><div class=\"tiny\">gemerkt seit " + esc(dayClock(pn.since)) + "</div>" : "") +
       (d.verify !== "system" ? '<div class="row" style="margin-top:10px"><button class="btn sm' + (d.kind === "pin" ? " bad" : "") + '" data-act="pin-trust">Zertifikat erneut bestätigen …</button></div>' : "") + "</div>";
+    var wk = d.status && d.status.week;                    /* os-scdeck 2.0.31 and later, only while switched on there; high up, because its push message opens this page */
+    if (wk && Array.isArray(wk.lines)) html += '<div class="card" data-week><h3>Wochenbericht</h3><p class="tiny">' + esc((wk.from ? dayOf(wk.from) + " bis " : "") + dayOf(wk.t)) + "</p>" +
+      wk.lines.filter(Array.isArray).map(function (l) { return '<div class="set"><span>' + esc(l[0]) + "<small>" + esc(l[1]) + "</small></span></div>"; }).join("") + "</div>";
     var tl = d.tls || {}, tlsBad = tl.error || (tl.on && tl.days_left < 14);
     html += '<div class="card' + (tlsBad ? " warn" : "") + '"><h3>HTTPS dieser App</h3>' + (tl.on ?
         '<div class="row sp"><b class="mono">' + esc((tl.names || []).join(", ")) + '</b><span class="chip ok">AN</span></div><p class="tiny" style="margin-top:6px">gültig bis ' + esc(String(tl.valid_to || "").slice(0, 10)) +
         " (" + esc(tl.days_left) + " Tage) · Aussteller " + esc(tl.issuer || "?") + " · " + esc(tl.file || "") + "</p>" :
-        '<p class="tiny">Aus: kein Zertifikat in <span class="mono">/data/tls</span>. Mit einem Zertifikat aus deinem ACME-Client der OPNsense (Automatisierung „Upload certificate via SFTP“) spricht die App HTTPS - dann funktionieren Push und die Installation als App ohne Proxy. Anleitung im README.</p>') +
+        '<p class="tiny">Aus: kein Zertifikat in <span class="mono">/data/tls</span>. Mit einem Zertifikat aus deinem ACME-Client der OPNsense (Automatisierung „Upload certificate via SFTP“) spricht die App HTTPS. Push und die Installation als App gehen dann ohne Proxy. Anleitung im README.</p>') +
       (tl.error ? '<p class="warnline" style="margin-top:8px">' + esc(tl.error) + "</p>" : "") + (tl.on && tl.days_left < 14 ? '<p class="warnline" style="margin-top:8px">Läuft bald ab: erneuert der ACME-Client nicht mehr?</p>' : "") + "</div>";
     var pushHtml;
     if (!ps.supported) pushHtml = '<p class="warnline">' + (ps.secure === false ? "Push braucht eine sichere Verbindung (https). Öffne die App über deine https-Adresse." : "Dieser Browser kann keine Push-Meldungen empfangen. Auf iPhone/iPad: erst „Zum Home-Bildschirm“ hinzufügen.") + "</p>";
@@ -430,7 +434,7 @@
   function incPlan(i) {
     var P = i.plan || [];
     if (!P.length || i.state === "done") return "";
-    return '<div class="plan" style="margin-top:12px"><div class="tiny"><b>' + (i.state === "watch" && (i.hard || []).length ? "NÄCHSTE SCHRITTE" : (i.hard || []).length ? "PLAN – HARTE BELEGE" : "PLAN – KEINE HARTEN BELEGE") + "</b>" +
+    return '<div class="plan" style="margin-top:12px"><div class="tiny"><b>' + (i.state === "watch" && (i.hard || []).length ? "NÄCHSTE SCHRITTE" : (i.hard || []).length ? "PLAN: HARTE BELEGE" : "PLAN: KEINE HARTEN BELEGE") + "</b>" +
       ((i.hard || []).length ? "" : " · Gefahr nicht belegt: prüfen und einordnen") + "</div>" + P.map(function (s) {
         var b = s.kind === "do" ? '<button class="btn sm ' + (s.level === "hot" ? "bad" : "") + '" data-act="inv-do" data-id="' + esc(s.id) + '" data-l="' + esc(s.text) + '">Ausführen</button>' :
           s.kind === "normal" ? '<button class="btn sm" data-act="inc-norm" data-ip="' + esc(i.ip) + '" data-name="' + esc(s.name) + '">Ist normal</button>' :
@@ -466,7 +470,7 @@
         (a.feed.failed ? " · " + a.feed.failed + " fehlgeschlagen" : "") + (a.feed.error ? '</p><p class="warnline">' + esc(a.feed.error) : "") + "</p>" : "") +
       (a.cert ? '<details><summary>Zertifikat für die Firewall (DECK › Einstellungen › Analyzer)</summary><pre class="fp">' + esc(a.cert) + '</pre><div class="tiny">SHA-256 ' + esc(a.cert_sha256) + "</div></details>" : "") + "</div>";
   }
-  /* ---- Monitor: the firewall's logs in the Analyzer, like the Monitor tab of Panorama / Log View of FortiAnalyzer.
+  /* ---- Monitor: the firewall's logs in the Analyzer.
      Four log types, time range, text search, field filters (a value in the table is a filter with one tap, "!" excludes), overview with
      the course over time and top lists, detail of an entry, CSV with the same filters. Everything is filtered on the server. */
   var LT = [["threat", "Bedrohungen"], ["app", "Anwendungen"], ["traffic", "Firewall"], ["system", "System"]];
@@ -479,7 +483,7 @@
   var LF = { src: "Quelle", dst: "Ziel", port: "Port", action: "Aktion", sev: "Schwere", proto: "Protokoll", iface: "Schnittstelle", host: "Name", rid: "Regel", program: "Programm", sig: "Signatur", type: "Art", dir: "Richtung", version: "TLS", app: "Anwendung", reason: "Grund", cat: "Kategorie", url: "Pfad", agent: "Programm", ja4: "Fingerabdruck", sid: "Signatur-Nr.", sport: "Quellport", dport: "Zielport", len: "Länge", id: "Nr.", t: "Zeit", msg: "Meldung", q: "Text" };
   var LTYPE = { proxy: "Proxy", ndpi: "nDPI", web: "Web-Anfrage", virus: "Virenprüfung", tls: "Suricata TLS", http: "Suricata HTTP", alert: "Suricata", drop: "Suricata" };
   var LACT = { pass: "erlaubt", block: "gesperrt", failed: "gescheitert" };                /* the proxy's and nDPI's own words (proxylog.py) */
-  /* the built-in rules by the names a Palo Alto shows (Vale 23.12.2026); the proxy writes the bare verdict when no policy decided */
+  /* the built-in rules by their English names (Vale 23.12.2026); the proxy writes the bare verdict when no policy decided */
   var LBUILTIN = { "default": "interzone-/intrazone-default", allow: "intrazone-default", intra: "intrazone-default", deny: "widersprüchliche Angaben, sicher gesperrt", reject: "sicher gesperrt", error: "Richtlinie nicht bestimmbar, sicher gesperrt", "native": "OPNsense entscheidet" };
   function ruleName(v) { v = String(v); return MON.rules[v] || LBUILTIN[v] || (v.indexOf("K2:") === 0 ? "Richtlinie " + v.slice(3) : /^scdeck(-in)?:/.test(v) ? "Richtlinie (wird zugeordnet)" : v.slice(0, 8) + "…"); }
   function appName(v) { var a = ((APPV.d || {}).apps || []).filter(function (x) { return x.app === v; })[0]; return a ? a.name : v; }
@@ -547,13 +551,13 @@
     var head = "<tr>" + cols.map(function (c) { return "<th>" + esc(c[1]) + "</th>"; }).join("") + "<th></th></tr>";
     var body = MON.rows.map(function (r) { return "<tr>" + cols.map(function (c) { return '<td data-c="' + c[0] + '">' + monCell(c[0], r) + (MON.kind === "app" && c[0] === "host" ? '<span class="subsrc">' + esc(r.src || "") + "</span>" : "") + "</td>"; }).join("") + '<td><button class="btn sm ghost" data-act="mon-row" data-id="' + esc(r.id) + '" aria-label="Details">›</button></td></tr>'; }).join("");
     var noProxy = MON.kind === "app" && MON.proxy === false && !MON.err ? '<div class="card warn" data-noproxy><h3>Protokoll von Proxy und nDPI fehlt</h3><p>Die Firewall schickt es noch nicht hierher. Einschalten: DECK › Einstellungen › Analyzer, Haken „Anwendungen (Proxy, nDPI)“, dann speichern.</p>' +
-      '<p class="tiny">Gibt es den Haken dort nicht, braucht die Firewall ein neueres Paket (nach 2.0.29). „Je Gerät“ zeigt die Anwendungen auch ohne ihn.</p></div>' : "";
+      '<p class="tiny">Gibt es den Haken dort nicht, braucht die Firewall das Paket 2.0.30 oder neuer. „Je Gerät“ zeigt die Anwendungen auch ohne ihn.</p></div>' : "";
     el.innerHTML = noProxy + (MON.err ? '<div class="card bad"><h3>Abfrage nicht möglich</h3><p>' + esc(MON.err) + "</p></div>" : "") +
       '<div class="card"><div class="row sp"><h3 style="margin:0">' + s.hist.reduce(function (a, h) { return a + h.n; }, 0).toLocaleString("de-DE") + " Einträge · " + esc((RANGES.filter(function (x) { return x[0] === MON.range; })[0] || [0, ""])[1]) + '</h3><span class="tiny">je Balken ' + ((s.step || 60) >= 3600 ? Math.round(s.step / 3600) + " h" : Math.round((s.step || 60) / 60) + " min") + (s.hourly ? " · aus Stundenwerten" : "") + "</span></div>" +
-      (s.note ? '<p class="tiny">' + esc(s.note) + "</p>" : "") + (MON.clamped ? '<p class="tiny">Die Liste zeigt die letzten 90 Tage (' + MON.total.toLocaleString("de-DE") + " Einzelzeilen) - die Übersicht den ganzen Zeitraum.</p>" : "") + '<div class="hist">' +
+      (s.note ? '<p class="tiny">' + esc(s.note) + "</p>" : "") + (MON.clamped ? '<p class="tiny">Die Liste zeigt die letzten 90 Tage (' + MON.total.toLocaleString("de-DE") + " Einzelzeilen), die Übersicht den ganzen Zeitraum.</p>" : "") + '<div class="hist">' +
       s.hist.map(function (h) { return '<i style="height:' + Math.max(2, Math.round(h.n / mx * 100)) + '%" title="' + esc(dayClock(h.b) + " · " + h.n) + '"></i>'; }).join("") + "</div></div>" +
       '<div class="tops">' + top + "</div>" +
-      (MON.rows.length ? '<div class="card logs"><table class="lt k-' + MON.kind + '">' + head + body + "</table></div>" : '<div class="card"><p class="muted">Keine Einträge für diesen Filter und Zeitraum.</p></div>') +
+      (MON.rows.length ? '<div class="card logs"><table class="lt k-' + esc(MON.kind) + '">' + head + body + "</table></div>" : '<div class="card"><p class="muted">Keine Einträge für diesen Filter und Zeitraum.</p></div>') +
       (MON.rows.length < MON.total ? '<div class="row" style="justify-content:center"><button class="btn sm" data-act="mon-more">Ältere laden (' + (MON.total - MON.rows.length).toLocaleString("de-DE") + ")</button></div>" : "");
     $("#monCsv").href = "/api/logs/" + MON.kind + "/csv?" + monQuery();
   }
@@ -565,7 +569,7 @@
         return "<div><b>" + esc(LF[k] || k) + "</b><span>" + (k === "t" ? esc(dayClock(d[k])) : esc(k === "rid" ? ruleName(d[k]) : k === "app" ? appName(d[k]) : k === "type" ? LTYPE[d[k]] || d[k] : k === "action" ? LACT[d[k]] || d[k] : d[k])) +
           (f ? ' <button class="chip cy" data-act="mon-f" data-k="' + esc(key) + '" data-v="' + esc(d[k]) + '">nur das</button> <button class="chip" data-act="mon-f" data-k="' + esc(key) + '" data-v="!' + esc(d[k]) + '">ohne</button>' : "") + "</span></div>";
       }).join("");
-      sheet({ title: "Eintrag", html: '<div class="facts">' + rows + '</div>' + (d.raw ? '<details><summary class="tiny">Rohdaten</summary><pre class="fp raw">' + esc(pretty) + "</pre></details>" : '<p class="tiny">Rohdaten werden nur für die letzten Tage aufbewahrt - alle Felder oben bleiben erhalten.</p>'), cancel: "Schließen" });
+      sheet({ title: "Eintrag", html: '<div class="facts">' + rows + '</div>' + (d.raw ? '<details><summary class="tiny">Rohdaten</summary><pre class="fp raw">' + esc(pretty) + "</pre></details>" : '<p class="tiny">Rohdaten werden nur für die letzten Tage aufbewahrt. Alle Felder oben bleiben erhalten.</p>'), cancel: "Schließen" });
     }).catch(function (e) { toast(errMsg(e), true); });
   }
   /* applications per device: the firewall's App-ID (proxy, nDPI, DNS, Zenarmor; os-scdeck before 2.0.28 also Suricata) */
@@ -683,8 +687,8 @@
     return h;
   }
   function prChange(c) {
-    if (c.kind === "dnsbl_off") return prFind("AUS", "warn", "Deine Unbound-Liste(n) abschalten", esc((c.names || []).join(" · ")) + " - ihr Inhalt steckt geklont in der Stufen-Liste; „Rückgängig“ schaltet sie wieder ein.", ' data-change="dnsbl_off"');
-    if (c.kind === "dnsbl_move") return prFind("WECHSEL", "", "Zone verlässt " + c.name, esc((c.nets || []).join(", ")) + ((c.rest || []).length ? "" : " - die Liste ist danach leer und wird abgeschaltet"), ' data-change="dnsbl_move"');
+    if (c.kind === "dnsbl_off") return prFind("AUS", "warn", "Deine Unbound-Liste(n) abschalten", esc((c.names || []).join(" · ")) + ": Ihr Inhalt steckt als Kopie in der Stufen-Liste. „Rückgängig“ schaltet sie wieder ein.", ' data-change="dnsbl_off"');
+    if (c.kind === "dnsbl_move") return prFind("WECHSEL", "", "Zone verlässt " + c.name, esc((c.nets || []).join(", ")) + ((c.rest || []).length ? "" : ": Die Liste ist danach leer und wird abgeschaltet."), ' data-change="dnsbl_move"');
     if (c.kind === "dnsbl_level") {
       var bits = [];
       if ((c.add_types || []).length) bits.push("dazu: " + c.add_types.map(function (t) { return PRTYPES[t] || t; }).join(", "));
@@ -735,7 +739,7 @@
     if (v.entry) {
       var done = v.reload && v.entry_t && v.reload.done >= v.entry_t;
       h += '<div class="card ok" data-supactive><div class="row sp"><span>' + chip("AKTIV", "ok") + " <b>Policies nach Ziel · " + esc(prLevel(v.level)) + "</b></span>" + chip(done ? "WIRKT" : "LÄDT", done ? "ok" : "cy") + "</div>" +
-        '<p class="muted" style="margin-top:8px" data-supload="' + (done ? "done" : "wait") + '">' + (done ? "Suricata hat die Regeln übernommen · " + esc(ago(v.reload.done)) : "Suricata lädt die Regeln im Hintergrund neu (ohne Unterbrechung, kann einige Minuten dauern) - bis dahin gelten die bisherigen.") + "</p>" +
+        '<p class="muted" style="margin-top:8px" data-supload="' + (done ? "done" : "wait") + '">' + (done ? "Suricata hat die Regeln übernommen · " + esc(ago(v.reload.done)) : "Suricata lädt die Regeln im Hintergrund neu (ohne Unterbrechung, kann einige Minuten dauern). Bis dahin gelten die bisherigen.") + "</p>" +
         '<p class="tiny">' + (v.ours || []).length + " Policy(s) des DECK" + ((v.owner || []).length ? " · deine eigenen gehen vor: " + esc(v.owner.map(function (o) { return o.description || o.uuid; }).slice(0, 4).join(", ")) : "") + "</p>" +
         '<div class="row"><button class="btn sm" data-act="pr-release" data-id="' + esc(v.entry) + '" data-k="ids" data-l="Suricata-Policies des DECK (deine eigenen bleiben)">Rückgängig …</button></div></div>';
     }
@@ -754,7 +758,7 @@
         return prFind(c.kind === "add" ? "NEU" : "ÄNDERN", "cy", g + " · verwerfen", esc((sev.length ? "Schwere: " + sev.join("/") + " · Vertrauen: " + conf.join("/") : "alle Regeln der Regelsätze") + " · " + (b.rulesets || "").split(",").filter(Boolean).length + " Regelsatz/-sätze"), ' data-supchange="' + esc(c.kind) + '"');
       }).join("") : prFind("OK", "ok", "Nichts zu tun", "Die Suricata-Policies stehen schon so.")) + "</div>" +
         (p.notes || []).map(function (n) { return '<p class="tiny">' + esc(n) + "</p>"; }).join("") +
-        '<p class="tiny">Nur Regeln, die heute melden, werden verworfen. Deine eigenen Policies und von Hand geänderte Regeln gehen vor. Suricata lädt neu ohne Neustart - das kann einige Minuten dauern.</p>';
+        '<p class="tiny">Nur Regeln, die heute melden, werden verworfen. Deine eigenen Policies und von Hand geänderte Regeln gehen vor. Suricata lädt ohne Neustart neu. Das kann einige Minuten dauern.</p>';
       if (ch.length) h += prModeHint() + '<div class="row" style="margin-top:10px"><button class="btn pri" data-act="pr-sapply"' + (PR.busy || !prModeOk() ? " disabled" : "") + ">" + (PR.busy ? "Setzt um …" : "Umsetzen …") + "</button></div>";
     }
     return h + prMsg("ids") + "</div>";

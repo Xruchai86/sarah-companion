@@ -12,7 +12,7 @@ RUN python -m venv /opt/venv \
 
 FROM python:3.12-slim-bookworm
 LABEL org.opencontainers.image.title="S.A.R.A.H. Companion" \
-      org.opencontainers.image.description="Web-App für die KI-Wächterin der OPNsense (Plugin os-scdeck): Lage, Vorschläge, Aktionen, Push" \
+      org.opencontainers.image.description="Web-App zu S.A.R.A.H., der KI in der OPNsense (Plugin os-scdeck): Lage, Vorschläge, Aktionen, Push" \
       org.opencontainers.image.source="https://github.com/xruchai86/sarah-companion"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DATA_DIR=/data PORT=8080 PATH=/opt/venv/bin:$PATH
 RUN useradd --system --uid 1000 --create-home sarah && mkdir -p /data && chown sarah /data \

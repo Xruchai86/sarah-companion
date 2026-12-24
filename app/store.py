@@ -10,7 +10,7 @@ import threading
 import time
 
 LEVELS = ('watch', 'alert')
-EVENTS = ('scan', 'incident', 'action', 'investigation', 'proposal', 'offline')
+EVENTS = ('scan', 'incident', 'action', 'investigation', 'proposal', 'weekly', 'offline')
 DEFAULT_PREFS = {
     'level': 'watch',                                   # the lowest level a FINISHED SCAN may push (calm never pushes)
     'events': {k: True for k in EVENTS},
