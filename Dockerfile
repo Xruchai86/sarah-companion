@@ -11,7 +11,7 @@ RUN python -m venv /opt/venv \
  && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
 
 FROM python:3.12-slim-bookworm
-LABEL org.opencontainers.image.title="S.A.R.A.H. Companion" \
+LABEL org.opencontainers.image.title="SC Manager" \
       org.opencontainers.image.description="Web-App zu S.A.R.A.H., der KI in der OPNsense (Plugin os-scdeck): Lage, Vorschläge, Aktionen, Push" \
       org.opencontainers.image.source="https://github.com/xruchai86/sarah-companion"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DATA_DIR=/data PORT=8080 PATH=/opt/venv/bin:$PATH
@@ -25,6 +25,8 @@ VOLUME /data
 EXPOSE 8080
 # Analyzer: the firewall's logs (syslog over TLS, DECK > Einstellungen > Analyzer)
 EXPOSE 6514
+# Zentrale: firewalls that report here (TLS, fleet.py)
+EXPOSE 6515
 # HTTPS when a certificate is in /data/tls, otherwise HTTP: app/healthcheck.py tries both
 HEALTHCHECK --interval=30s --timeout=8s --start-period=10s --retries=3 CMD ["python", "-m", "app.healthcheck"]
 CMD ["python", "-m", "app"]

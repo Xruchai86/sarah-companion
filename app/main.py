@@ -26,6 +26,7 @@ from .store import Store
 from .analyzer import Analyzer
 from .logs import Logs, BadQuery
 from .runner import Runner
+from .fleet import Fleet, FleetError, Hub
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 PUSH_HOSTS = ('fcm.googleapis.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com', '.push.microsoft.com')
@@ -102,8 +103,10 @@ def create_app(env=None, start_poller=True):
     analyzer = Analyzer(store.dir, env, default_allow=opn.host) if env.get('ANALYZER_PORT', '6514') != '0' else None
     logs = Logs(analyzer) if analyzer else None
     runner = Runner() if env.get('SARAH_RUNNER', '1') != '0' else None
+    hub_port = int(env.get('HUB_PORT', '6515') or 0)                   # the central: firewalls report here (fleet.py), 0 = off
+    fleet = Fleet(store.dir) if hub_port else None
     rulemap = {'t': 0, 'v': {}}
-    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner}
+    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner, 'fleet': fleet}
 
     def pw_ok(candidate):
         return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256', (candidate or '').encode(), salt, 200_000), pwhash)
@@ -398,6 +401,31 @@ def create_app(env=None, start_poller=True):
             return err('Not-Aus bitte bestätigen.')
         return fw('noaus')
 
+    # ------------------------------------------------------------ the central: firewalls that report here (stage 1: only their state)
+    def fleet_call(fn, write=True):
+        g = guard(write)
+        if g:
+            return g
+        if not fleet:
+            return err('Die Zentrale ist aus (HUB_PORT=0).', 404)
+        try:
+            extra = fn(body()) if write else None
+        except FleetError as e:
+            return err(str(e))
+        return jsonify({'now': int(time.time()), 'port': hub_port, 'version': VERSION, 'fw': fleet.public(), **(extra or {})})
+
+    @app.get('/api/fleet')
+    def fleet_list():
+        return fleet_call(None, write=False)
+
+    @app.post('/api/fleet/<what>')
+    def fleet_do(what):
+        fid = lambda b: str(b.get('id', ''))                       # noqa: E731
+        does = {'add': lambda b: {'id': fleet.add(b.get('name'), b.get('area'), b.get('place'), b.get('tunnel'), b.get('host'), b.get('port'), via=b.get('via') or '')},
+                'code': lambda b: fleet.code(fid(b)), 'answer': lambda b: fleet.answer(fid(b), b.get('answer')), 'confirm': lambda b: fleet.confirm(fid(b), b.get('same') is True),
+                'rename': lambda b: fleet.rename(fid(b), b.get('name'), b.get('area')), 'remove': lambda b: fleet.remove(fid(b))}
+        return fleet_call(does[what]) if what in does else err('Nicht gefunden.', 404)
+
     # ------------------------------------------------------------ settings, push, certificate
     @app.get('/api/prefs')
     def prefs_get():
@@ -443,7 +471,7 @@ def create_app(env=None, start_poller=True):
         if g:
             return g
         from .notify import note
-        r = pusher.send(note('test', 'watch', 'S.A.R.A.H. Companion', 'Test: Meldungen kommen an.', 'more', 'test'))
+        r = pusher.send(note('test', 'watch', 'SC Manager', 'Test: Meldungen kommen an.', 'more', 'test'))
         return jsonify({'ok': True, **r})
 
     @app.post('/api/pin/trust')
@@ -472,6 +500,12 @@ def create_app(env=None, start_poller=True):
         r.headers['Cache-Control'] = 'no-cache'
         return r
 
+    @app.get('/zentrale')
+    def zentrale():
+        r = send_from_directory(STATIC, 'zentrale.html')
+        r.headers['Cache-Control'] = 'no-cache'
+        return r
+
     @app.get('/<path:name>')
     def static_file(name):
         if name.startswith('api/') or '..' in name:
@@ -485,6 +519,8 @@ def create_app(env=None, start_poller=True):
 
     if start_poller:
         poller.start()
+        if fleet:
+            app.extensions['sarah']['hub'] = Hub(fleet, hub_port).start()
         if analyzer:
             analyzer.k2source = lambda: opn.command('rulemap')           # os-scdeck 1.89.7: core 2 lines get their policy (k2_relabel)
             analyzer.start()

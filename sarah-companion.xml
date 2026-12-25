@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/xruchai86/sarah-companion/issues</Support>
   <Project>https://github.com/xruchai86/sarah-companion</Project>
-  <Overview>S.A.R.A.H. Companion: die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Lage, Vorfaelle, Protokolle, Auftraege, Untersuchungen, Aktionen mit Veto und Push-Meldungen fuer Handy und Desktop. Der Container haelt den API-Schluessel selbst, das Handy sieht ihn nie. Push und App-Installation brauchen https (z. B. Traefik davor).</Overview>
+  <Overview>SC Manager (bisher S.A.R.A.H. Companion): die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Lage, Vorfaelle, Protokolle, Auftraege, Untersuchungen, Aktionen mit Veto und Push-Meldungen fuer Handy und Desktop. Der Container haelt den API-Schluessel selbst, das Handy sieht ihn nie. Push und App-Installation brauchen https (z. B. Traefik davor).</Overview>
   <Category>Network:Other Tools:</Category>
   <WebUI>http://[IP]:[PORT:8085]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/xruchai86/sarah-companion/main/sarah-companion.xml</TemplateURL>
@@ -16,6 +16,7 @@
   <ExtraParams>--user 99:100 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true</ExtraParams>
   <Config Name="WebUI-Port" Target="8080" Default="8085" Mode="tcp" Description="Port der Web-App" Type="Port" Display="always" Required="true" Mask="false">8085</Config>
   <Config Name="Analyzer-Port" Target="6514" Default="6514" Mode="tcp" Description="Protokolle der Firewall (Syslog ueber TLS), in OPNsense unter DECK - Einstellungen - Analyzer eintragen" Type="Port" Display="always" Required="false" Mask="false">6514</Config>
+  <Config Name="Zentrale-Port" Target="6515" Default="6515" Mode="tcp" Description="Zentrale: hier melden sich weitere Firewalls (TLS). Im Router nicht ins Internet freigeben, entfernte Firewalls kommen durch einen Tunnel." Type="Port" Display="always" Required="false" Mask="false">6515</Config>
   <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/sarah-companion" Mode="rw" Description="Zertifikat-Fingerabdruck, Push-Geraete, Einstellungen, Push-Schluessel" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/sarah-companion</Config>
   <Config Name="Firewall-Adresse" Target="OPNSENSE_URL" Default="https://192.168.1.1" Mode="" Description="Adresse der Firewall, muss mit https:// beginnen" Type="Variable" Display="always" Required="true" Mask="false">https://192.168.1.1</Config>
   <Config Name="API-Schluessel" Target="OPNSENSE_KEY" Default="" Mode="" Description="API-Schluessel des Benutzers mit dem Recht DECK: S.A.R.A.H. (Apps)" Type="Variable" Display="always" Required="true" Mask="true"/>

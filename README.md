@@ -1,4 +1,7 @@
-# S.A.R.A.H. Companion
+# SC Manager
+
+Bis 1.10.0 hieß die App „S.A.R.A.H. Companion“. Container, Image, Ordner und Datenverzeichnis heißen weiter `sarah-companion`, damit ein Update
+ohne neue Einrichtung läuft. S.A.R.A.H. ist und bleibt der Name der KI in der Firewall.
 
 Die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Für Handy und Desktop, installierbar wie eine App.
 
@@ -12,7 +15,7 @@ Die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Für Ha
 - **Meldungen**: nach einem Scan, der nicht ruhig ist; bei einem Vorfall; wenn sie selbst gehandelt hat; wenn etwas auf dich wartet; wenn die Firewall nicht erreichbar ist. **Ein ruhiger Scan meldet sich nie.** Mit Ruhezeiten.
 
 ```
-Handy / Desktop  ──https──►  Companion (Docker)  ──https + API-Schlüssel──►  OPNsense (Plugin os-scdeck)
+Handy / Desktop  ──https──►  SC Manager (Docker)  ──https + API-Schlüssel──►  OPNsense (Plugin os-scdeck)
  nur die Oberfläche           hält den Schlüssel,                              S.A.R.A.H.
  und dein Passwort            prüft das Zertifikat, schickt Push
 ```
@@ -27,7 +30,7 @@ Plugin **os-scdeck ab 0.31** (ab 0.25 geht fast alles; „Untersuchen“ braucht
 2. Recht **„DECK: S.A.R.A.H. (Apps)“** zuweisen. Das erlaubt nur `api/scdeck/stats/sarah*`, sonst nichts.
 3. Beim Benutzer *API-Schlüssel* erzeugen. Die heruntergeladene Datei enthält `key=` und `secret=`.
 
-> Dieser Schlüssel kann an der S.A.R.A.H.-Schnittstelle technisch auch Einstellungen ändern. Der Companion sendet das **nie** (er kennt nur eine feste Liste von Befehlen), aber behandle den Schlüssel wie ein Passwort.
+> Dieser Schlüssel kann an der S.A.R.A.H.-Schnittstelle technisch auch Einstellungen ändern. SC Manager sendet das **nie** (die App kennt nur eine feste Liste von Befehlen), aber behandle den Schlüssel wie ein Passwort.
 
 Die Firewall muss vom Docker-Host aus auf die Web-Oberfläche (meist Port 443) erreichbar sein.
 
@@ -236,12 +239,36 @@ Sperren, Virenfunde), das Firewall-Protokoll und Anmeldungen. Gesendet wird von 
 - Aufbewahrung: `ANALYZER_DAYS` (30 Tage) und `ANALYZER_MAX_GB` (20 GB), die ältesten Tage gehen zuerst.
 - Ist der Container weg, puffert die Firewall bis zu 100 MB auf ihrer Platte und liefert nach.
 - `ANALYZER_PORT=0` schaltet den Analyzer ab.
-- **S.A.R.A.H. fragt das Modell über den Companion** (ab 1.5.0, Plugin ab 0.63, nur Ollama): Die Firewall stellt die Fragen und prüft jede
+- **S.A.R.A.H. fragt das Modell über SC Manager** (ab 1.5.0, Plugin ab 0.63, nur Ollama): Die Firewall stellt die Fragen und prüft jede
   Antwort, der Container wartet auf Ollama. Die Ollama-Adresse kommt aus den S.A.R.A.H.-Einstellungen der Firewall; der Container muss sie
   erreichen. Cloud-Modelle fragt weiter die Firewall (ihre Schlüssel bleiben dort). `SARAH_RUNNER=0` schaltet es ab.
 - **Analyzer-Modus** (ab 1.4.0, Plugin ab 0.62): Jede Minute liefert der Analyzer der Firewall die fertig zerlegten Datensätze, die das DECK braucht
   (Alarme; bei Plugins vor 2.0.28 auch TLS/HTTP je Gerät). Die Firewall liest eve.json dann nicht mehr selbst. Kommt 10 Minuten lang keine Lieferung, liest sie wieder selbst.
   Unter **Mehr › Analyzer** steht, wann zuletzt geliefert wurde; im DECK unter Einstellungen › Analyzer „ANALYZER-MODUS“.
+
+## 5c. Zentrale: mehrere Firewalls an einem Ort (ab 1.11.0, Plugin mit dem Menüpunkt System › Zentrale)
+
+Seite `/zentrale` der App (auch unter „Mehr“). Die Zentrale sieht nur zu: Zustand, Fassungen, Auslastung, Dienste, Zonennamen, Anzahl der Geräte
+und der offenen Vorfälle. Ändern kann sie auf den Firewalls nichts.
+
+1. Port **6515** am Container freigeben (Unraid-Vorlage: „Zentrale-Port“). Nicht ins Internet freigeben, entfernte Firewalls kommen durch einen Tunnel.
+2. In der Zentrale „Firewall hinzufügen“. Als Adresse die des Rechners eintragen, auf dem der Container läuft, nicht die eines Proxys davor.
+3. Den Code auf der Firewall unter **System › Zentrale** einfügen. Er gilt 10 Minuten und nur einmal.
+
+**Entfernte Firewall** (anderer Internetanschluss): Zuerst eine Firewall im Netz der Zentrale verbinden. Dort unter **System › Zentrale** bei
+„Entfernte Firewalls hereinlassen“ einen Weg einschalten. Danach steht er in der App unter „Entfernt“ zur Wahl.
+
+| Weg | Wann |
+|---|---|
+| WireGuard, empfohlen | Der Anschluss zu Hause ist von außen erreichbar. Kein fremder Dienst. Die entfernte Firewall zeigt einen Antwortcode, den du in der App einfügst. |
+| Tailscale, NetBird | Der Anschluss hat keine eigene öffentliche Adresse. Beide Firewalls melden sich beim selben Dienst an. Den Schlüssel dafür gibst du nur auf der Firewall ein. |
+| Vorhandener Tunnel | Die Standorte sind schon verbunden. |
+
+4. Beide Seiten zeigen eine sechsstellige Zahl. Sind sie gleich, in der App bestätigen. Erst dann sendet die Firewall Daten.
+
+Die Firewall ruft immer selbst an, etwa jede Minute, und prüft den Fingerabdruck unseres Zertifikats, bevor sie etwas sendet. In `/data/fleet` steht
+von jeder Firewall nur eine Prüfsumme ihres Schlüssels. Dieser Ordner gehört in die Sicherung: ohne ihn müssen alle neu gekoppelt werden.
+`HUB_PORT=0` schaltet die Zentrale aus.
 
 ## 6. Sicherheit
 

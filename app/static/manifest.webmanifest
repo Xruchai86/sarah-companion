@@ -1,7 +1,7 @@
 {
-  "name": "S.A.R.A.H. Companion",
-  "short_name": "S.A.R.A.H.",
-  "description": "S.A.R.A.H. in deiner OPNsense: Lage, Vorfälle, Aufträge, Meldungen.",
+  "name": "SC Manager",
+  "short_name": "SC Manager",
+  "description": "Alle Firewalls mit SC Deck an einem Ort: Lage, Vorfälle, Aufträge, Meldungen.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

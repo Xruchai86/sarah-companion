@@ -9,6 +9,7 @@ services:
     ports:
       - "8085:8080"
       - "6514:6514"                     # Analyzer: logs of the firewall (TLS)
+      - "6515:6515"                     # Zentrale: other firewalls report here (TLS)
     volumes:
       - ./data:/data
     environment:
@@ -26,6 +27,7 @@ services:
       # ANALYZER_DAYS: "30"                         # keep logs this many days
       # ANALYZER_MAX_GB: "20"                       # and at most this much disk
       # ANALYZER_PORT: "0"                          # 0 = no Analyzer
+      # HUB_PORT: "0"                               # 0 = no Zentrale (firewalls cannot report here)
       # OPNSENSE_VERIFY: "pin"                      # pin (default, self-signed ok) | system (certificate from a real CA)
     healthcheck:
       test: ["CMD", "python", "-m", "app.healthcheck"]      # HTTPS (certificate in /data/tls) or HTTP

@@ -80,7 +80,7 @@
   // ---------------------------------------------------------------- login
   function showLogin() {
     stopTimers();
-    document.body.innerHTML = '<div class="login"><div class="core-stage" id="lcore"></div><h1>S.A.R.A.H.</h1><form id="lf"><input id="pw" type="password" placeholder="Passwort" autocomplete="current-password" aria-label="Passwort" required>' +
+    document.body.innerHTML = '<div class="login"><div class="core-stage" id="lcore"></div><h1>SC Manager</h1><form id="lf"><input id="pw" type="password" placeholder="Passwort" autocomplete="current-password" aria-label="Passwort" required>' +
       '<button class="btn pri" type="submit">Anmelden</button><div class="err" id="lerr" role="alert"></div></form></div><div id="layer"></div>';
     var cv = document.createElement("canvas"); $("#lcore").appendChild(cv);
     if (window.SarahCore) { var c = new SarahCore(cv, { state: "calm" }); if (UI.calm) c.pause(true); }
@@ -94,7 +94,7 @@
   // ---------------------------------------------------------------- shell
   function shell() {
     var nav = VIEWS.map(function (v) { return '<button class="nav" data-act="go" data-v="' + v[0] + '" aria-label="' + v[1] + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[v[0]] + "</svg><span>" + v[1] + '</span><i class="badge" data-badge="' + v[0] + '" hidden></i></button>'; }).join("");
-    document.body.innerHTML = '<div class="shell"><aside class="rail"><div class="brand">S.A.R.A.H.</div>' + nav + '</aside><div class="main"><header class="top"><span class="dot" id="dot"></span><h1>S.A.R.A.H.</h1><span class="sp"></span>' +
+    document.body.innerHTML = '<div class="shell"><aside class="rail"><div class="brand">SC Manager</div>' + nav + '</aside><div class="main"><header class="top"><span class="dot" id="dot"></span><h1>SC Manager</h1><span class="sp"></span>' +
       '<span class="chip warn" id="stale" hidden></span><button class="btn sm ghost" data-act="refresh" aria-label="Aktualisieren">↻</button></header><main class="stage" id="view"></main></div><nav class="tabbar">' + nav + '</nav></div><div id="layer"></div>';
   }
   function route() {
@@ -192,7 +192,7 @@
   function updCore() {
     var s = st(), d = S.data;
     var banner = [];
-    if (S.err) banner.push(['bad', "Keine Verbindung zum Companion. " + esc(S.err)]);
+    if (S.err) banner.push(['bad', "Keine Verbindung zu SC Manager. " + esc(S.err)]);
     else if (d && d.stale) {
       if (d.kind === "pin") banner.push(["bad", "Das Zertifikat der Firewall hat sich geändert. Aus Sicherheitsgründen wird nichts gesendet.<br><button class=\"btn sm\" data-act=\"go\" data-v=\"more\">Prüfen</button>"]);
       else if (d.kind === "auth") banner.push(["bad", esc(d.error)]);
@@ -346,7 +346,8 @@
     if (el.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox") return;   // do not pull a field out from under your finger
     var d = S.data, p = d.prefs, pn = d.pin, ps = S.push, h = d.health || {};
     var conn = (h.ok === false || d.stale) ? chip("offline", "bad") : chip("verbunden", "ok");
-    var html = '<div class="card ' + (d.kind === "pin" ? "bad" : "") + '"><h3>Verbindung zur Firewall</h3><div class="row sp"><b class="mono">' + esc(d.host) + "</b>" + conn + "</div>" +
+    var html = '<div class="card"><h3>Zentrale</h3><p class="tiny">Mehrere Firewalls an einem Ort: hinzufügen und ihren Zustand sehen.</p><div class="row" style="margin-top:10px"><a class="btn sm" href="/zentrale">Zentrale öffnen</a></div></div>' +
+      '<div class="card ' + (d.kind === "pin" ? "bad" : "") + '"><h3>Verbindung zur Firewall</h3><div class="row sp"><b class="mono">' + esc(d.host) + "</b>" + conn + "</div>" +
       (d.error ? '<p class="warnline" style="margin-top:8px">' + esc(d.error) + "</p>" : "") + '<p class="tiny" style="margin-top:8px">Letzter Kontakt ' + esc(ago(h.ok_t)) + " · Prüfung: " + (d.verify === "system" ? "Zertifikat der Zertifizierungsstelle" : "Fingerabdruck (selbst signiert)") + "</p>" +
       (pn ? '<pre class="fp">SHA-256 ' + esc(pn.fp) + "</pre><div class=\"tiny\">gemerkt seit " + esc(dayClock(pn.since)) + "</div>" : "") +
       (d.verify !== "system" ? '<div class="row" style="margin-top:10px"><button class="btn sm' + (d.kind === "pin" ? " bad" : "") + '" data-act="pin-trust">Zertifikat erneut bestätigen …</button></div>' : "") + "</div>";
@@ -371,7 +372,7 @@
     html += '<div class="card"><h3>App</h3>' + (S.installEvt ? '<div class="set"><span>Auf dem Startbildschirm</span><button class="btn sm pri" data-act="install">Installieren</button></div>' : "") +
       '<div class="set"><span>Animation anhalten<small>Spart Akku</small></span><label class="sw"><input type="checkbox" data-ui="calm"' + (UI.calm ? " checked" : "") + ' aria-label="Animation anhalten"><i></i></label></div>' +
       '<div class="set"><span>Vibrieren bei Alarm<small>Wenn die App offen ist</small></span><label class="sw"><input type="checkbox" data-ui="vib"' + (UI.vib ? " checked" : "") + ' aria-label="Vibrieren bei Alarm"><i></i></label></div>' +
-      '<div class="set"><span class="tiny">S.A.R.A.H. Companion ' + esc(d.version) + '</span><button class="btn sm ghost" data-act="logout">Abmelden</button></div></div>';
+      '<div class="set"><span class="tiny">SC Manager ' + esc(d.version) + '</span><button class="btn sm ghost" data-act="logout">Abmelden</button></div></div>';
     html += anCard();
     setHtml(el, html);
   }
@@ -837,7 +838,7 @@
       onOk: function () { doThen("Zurückgenommen", api("POST", "/api/release", { id: rid })); } }); return; }
     if (a === "noaus") { sheet({ title: "Not-Aus", html: "<p>Alle aktiven Eingriffe werden aufgehoben und alle Fähigkeiten ausgeschaltet.</p><p class=\"muted\">Zur Bestätigung tippe <b>NOT-AUS</b>.</p>", field: { placeholder: "NOT-AUS", valid: function (v) { return v.trim().toUpperCase() === "NOT-AUS"; } }, ok: "Not-Aus auslösen", danger: true,
       onOk: function () { doThen("Not-Aus ausgelöst", api("POST", "/api/noaus", { confirm: true })); } }); return; }
-    if (a === "pin-trust") { sheet({ title: "Zertifikat bestätigen", html: "<p>Der Companion vertraut ab jetzt dem Zertifikat, das die Firewall <b>gerade</b> zeigt. Tu das nur, wenn du es selbst geändert hast (z. B. neu installiert oder Zertifikat erneuert).</p><p class=\"muted\">Zur Bestätigung dein Passwort:</p>", field: { type: "password", placeholder: "Passwort", valid: function (v) { return v.length >= 8; } }, ok: "Vertrauen", danger: true,
+    if (a === "pin-trust") { sheet({ title: "Zertifikat bestätigen", html: "<p>SC Manager vertraut ab jetzt dem Zertifikat, das die Firewall <b>gerade</b> zeigt. Tu das nur, wenn du es selbst geändert hast (z. B. neu installiert oder Zertifikat erneuert).</p><p class=\"muted\">Zur Bestätigung dein Passwort:</p>", field: { type: "password", placeholder: "Passwort", valid: function (v) { return v.length >= 8; } }, ok: "Vertrauen", danger: true,
       onOk: function (pw) { doThen("Zertifikat bestätigt", api("POST", "/api/pin/trust", { password: pw })); } }); return; }
     if (a === "push-on") { pushOn().then(function () { toast("Meldungen sind an"); return refresh(); }).then(refreshPush).catch(function (x) { toast(errMsg(x), true); refreshPush(); }); return; }
     if (a === "push-off") { pushOff().then(function () { toast("Meldungen sind aus"); return refresh(); }).then(refreshPush).catch(function (x) { toast(errMsg(x), true); }); return; }
@@ -873,7 +874,7 @@
     api("GET", "/api/me").then(function (j) { S.me = j.login; if (S.me) start(); else showLogin(); }).catch(function () {
       var cached = null; try { cached = JSON.parse(localStorage.getItem("sarah.last") || "null"); } catch (e) { /* none */ }
       if (cached && cached.data) { S.me = true; start(); S.err = "Du bist offline."; update(); return; }     // offline start: show the last known state instead of an error page
-      document.body.innerHTML = '<div class="login"><h1>S.A.R.A.H.</h1><p class="err">Der Companion ist nicht erreichbar.</p><button class="btn" onclick="location.reload()">Erneut versuchen</button></div>';
+      document.body.innerHTML = '<div class="login"><h1>SC Manager</h1><p class="err">SC Manager ist nicht erreichbar.</p><button class="btn" onclick="location.reload()">Erneut versuchen</button></div>';
     });
   }
   boot();

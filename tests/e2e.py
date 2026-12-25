@@ -238,7 +238,7 @@ def run():
         ok(text(page, '#hud b') in ('RUHIG', 'BEOBACHTEN'), 'und zeigt weiter den letzten Stand')
         ctl('mode', value=None); refresh(page, 700); ok(page.locator('.banner').count() == 0 and not page.locator('#stale').is_visible(), 'wieder da: Hinweis weg')
         page.evaluate("navigator.serviceWorker.ready"); page.wait_for_timeout(800)
-        ctx.set_offline(True); page.click('[data-act=refresh]'); page.wait_for_selector('.banner'); ok('Keine Verbindung zum Companion' in text(page, '#banner'), 'Browser ohne Netz: Hinweis')
+        ctx.set_offline(True); page.click('[data-act=refresh]'); page.wait_for_selector('.banner'); ok('Keine Verbindung zu SC Manager' in text(page, '#banner'), 'Browser ohne Netz: Hinweis')
         ok(text(page, '#lage .lage-text') != '', 'der letzte Stand bleibt sichtbar')
         page.reload(); page.wait_for_selector('.shell', timeout=8000); page.wait_for_timeout(600)
         ok(page.locator('.shell').count() == 1 and text(page, '#lage .lage-text') != '', 'Neustart OHNE Verbindung: die App startet aus dem Zwischenspeicher mit dem letzten Stand')
