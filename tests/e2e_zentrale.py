@@ -43,6 +43,7 @@ def port():
 HUB, WEB, fw = port(), port(), FakeOpn()
 app = create_app({'UI_PASSWORD': PW, 'OPNSENSE_URL': fw.url, 'OPNSENSE_KEY': fw.key, 'OPNSENSE_SECRET': fw.secret, 'DATA_DIR': tempfile.mkdtemp(), 'HUB_PORT': str(HUB)}, start_poller=False)
 FL = app.extensions['sarah']['fleet']
+RO = FL.rollout
 Hub(FL, HUB, '127.0.0.1').start()
 srv = wsgi.Server(('127.0.0.1', WEB), app, numthreads=6)
 threading.Thread(target=srv.safe_start, daemon=True).start()
@@ -78,7 +79,7 @@ def demo(name, area, place, age=5, state='active', **rep):
         return i
     FL.confirm(i, True)
     if age is not None:
-        r = dict(host='fw', opnsense='26.7.11', plugin='2.2.0', uptime=900000, devices=22, incidents=0, bps_in=96e6, bps_out=11.4e6, cpu=12, mem=41,
+        r = dict(can=['lists'], host='fw', opnsense='26.7.11', plugin='2.2.0', uptime=900000, devices=22, incidents=0, bps_in=96e6, bps_out=11.4e6, cpu=12, mem=41,
                  services=[{'name': 'IPS (Intrusion Prevention)', 'ok': True}, {'name': 'Virenprüfung', 'ok': True}], zones=[{'key': 'lan', 'name': 'Büro', 'ifs': ['lan']}, {'key': 'gast', 'name': 'Gäste', 'ifs': ['opt1', 'opt2']}])
         r.update(rep)
         FL.call('/report', {'id': i, 'key': key, 'report': r})
@@ -116,6 +117,12 @@ with sync_playwright() as pw:
     ok('System › Zentrale' in p.text_content('.empty'), 'leere Liste sagt, wie es geht')
     ok(p.text_content('#brand') == 'SC Manager' and 'SC Manager' in p.title(), 'die App nennt ihren Namen')
 
+    act(p, 'go', 'what', '#nav')
+    t = p.text_content('#main')
+    ok(p.text_content('#title') == 'Was schon geht' and t.index('Das geht heute') < t.index('Adressen und Webseiten') < t.index('Das kommt als Nächstes') < t.index('Regeln, Objekte') < t.index('Das ist geplant') < t.index('Backups') < t.index('ZFS-Snapshots') < t.index('Updates')
+       and 'Noch ist keine Firewall verbunden' in t, 'eine Seite sagt, was heute geht und was noch kommt')
+    act(p, 'go', 'fw', '#nav')
+
     print('== 2 Hinzufügen mit dem echten Gegenstück')
     act(p, 'new', w='#main')
     act(p, 'next')
@@ -150,6 +157,25 @@ with sync_playwright() as pw:
     ok(s['state'] == 'active' and s['last'], 'verbunden, die erste Meldung steht auf der Seite')
     act(p, 'cancel', w='#main')
     ok(p.locator('.fwt button.tr').count() == 1, 'steht in der Liste')
+    f1 = next(iter(FL.d))
+    ok(p.text_content('.fwt button .rg') == 'Nur ansehen' and 'Schritt 2 von 4' in p.text_content('.gd h2') and 'nur ansehen' in p.text_content('.gd'), 'die Liste sagt, dass sie nur ansehen darf, und wie es weitergeht')
+    p.screenshot(path=SHOTS + '/erste-schritte.png')
+    RO.password('ein-freigabe-passwort')
+    until(p, "document.querySelector('.gd h2').textContent.includes('Schritt 3')", 14)
+    ok(FL.d[f1]['report']['can'] == ['lists'] and 'System › Zentrale' in p.text_content('.gd'), 'danach: auf der Firewall erlauben, das echte Plugin meldet, dass es das kann')
+    act(p, 'open', f1)
+    ok('Nur ansehen' in p.text_content('#drawer') and 'erlaube es auf dieser Firewall' in p.text_content('#drawer'), 'auch bei der Firewall steht, was sie erlaubt und wo man es ändert')
+    act(p, 'close')
+    FL.d[f1]['report']['can'] = []
+    until(p, "document.querySelector('.gd').textContent.includes('neuere Version von SC Deck')", 14)
+    ok(True, 'ein altes SC Deck: die Seite schickt niemanden vergeblich hin')
+    act(p, 'go', 'what', '.gd')
+    ok('Noch auf keiner Firewall erlaubt' in p.text_content('#main'), 'die Übersicht nennt, wo es erlaubt ist')
+    act(p, 'go', 'fw', '#nav')
+    act(p, 'gdoff')
+    p.reload()
+    p.wait_for_selector('.fwt')
+    ok(p.locator('.gd').count() == 0, 'wer die Schritte nicht will, sieht sie nicht wieder')
     ok(F.pair(code)['error'] == 'coupled', 'derselbe Code koppelt kein zweites Mal')
 
     print('== 3 Andere Zahl, abgelaufener Code')
@@ -193,7 +219,7 @@ with sync_playwright() as pw:
     ok(all(t.get(k) == v for k, v in want.items()), 'jede Firewall mit ihrem Urteil %s' % {k: t.get(k) for k in want if t.get(k) != want[k]})
     ok(p.text_content('#sub') == '6 verbunden, 3 brauchen dich' and p.text_content('#nav b') == '3', 'Zahl oben und im Menü: %s' % p.text_content('#sub'))
     act(p, 'area', 'family')
-    ok(p.locator('.fwt button.tr').count() == 1, 'Bereich filtert')
+    ok(p.locator('.fwt button.tr').count() == 1 and p.text_content('.fwt .nm small') == 'Freunde & Familie', 'Bereich filtert, er heißt Freunde & Familie')
     act(p, 'area', '')
     act(p, 'open', boese)
     ok(p.locator('#drawer img, #drawer svg, #drawer i, #drawer script').count() == 0 and '<svg' in p.text_content('#drawer'), 'fremder Text bleibt Text')
@@ -269,7 +295,7 @@ with sync_playwright() as pw:
     FL.d[lager].update(state='check', number='042007')
     p.wait_for_selector('.nums', timeout=8000)
     ok(p.text_content('.nums b') == '042 007', 'steht er, geht es mit der Zahl weiter')
-    act(p, 'cancel', w='#nav')
+    act(p, 'go', 'fw', '#nav')
     act(p, 'open', lager)
     ok('WireGuard über Hauptstandort' in p.text_content('#drawer'), 'der Weg steht bei der Firewall')
     act(p, 'close')
@@ -291,8 +317,11 @@ with sync_playwright() as pw:
         for look in ('passage', 'wasserlinie', 'signal'):
             q.click('#looks [data-l="%s"]' % look)
             q.evaluate('document.fonts.ready')
-            for what in ('liste', 'offen', 'setup', 'weg', 'code'):
+            for what in ('liste', 'stand', 'offen', 'setup', 'weg', 'code'):
+                if what == 'stand':
+                    act(q, 'go', 'what', '#nav')
                 if what == 'offen':
+                    act(q, 'go', 'fw', '#nav')
                     act(q, 'open', haupt)
                 if what == 'setup':
                     act(q, 'close')

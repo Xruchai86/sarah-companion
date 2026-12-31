@@ -139,13 +139,13 @@ def where(kind, args, now=None, types=None, max_range=MAX_RANGE):
         col = cols.get(k) if k in cols else None
         if col is None:
             raise BadQuery('Diese Protokollart kennt kein Feld %s' % k)
-        if k in ('src', 'dst') and '/' in v:                            # a network: compare as INET
+        if k in ('src', 'dst') and '/' in v:                            # a network
             try:
-                ipaddress.ip_network(v, strict=False)
+                n = ipaddress.ip_network(v, strict=False)
             except ValueError:
                 raise BadQuery('Netz ungültig')
-            sql.append(('NOT ' if neg else '') + "(TRY_CAST(%s AS INET) <<= ?::INET)" % col)
-            par.append(v)
+            sql.append(('NOT ' if neg else '') + in_net(col, n.version))
+            par += [wide(n[0]), wide(n[-1])]
         elif k == 'sev':
             if v not in ('1', '2', '3', '4'):
                 raise BadQuery('Schwere 1 bis 4')
@@ -158,6 +158,23 @@ def where(kind, args, now=None, types=None, max_range=MAX_RANGE):
             sql.append('COALESCE(CAST(%s AS VARCHAR), \'\') %s ?' % (col, '!=' if neg else '='))
             par.append(v)
     return ' AND '.join(sql), par
+
+
+def wide(a):
+    """an address so that text sorts like the number: 192.168.001.009, or 32 hex digits"""
+    return '.'.join(x.zfill(3) for x in str(a).split('.')) if a.version == 4 else a.exploded.replace(':', '')
+
+
+def in_net(col, version):
+    """SQL: is this address between two ? (wide). Without DuckDB's extension "inet": it would be loaded from the network, and the container may not
+    write where it is kept"""
+    c = 'COALESCE(CAST(%s AS VARCHAR), \'\')' % col
+    if version == 4:
+        return "(CASE WHEN regexp_full_match({c}, '[0-9]+([.][0-9]+){{3}}') THEN array_to_string(list_transform(string_split({c}, '.'), lambda x: lpad(x, 3, '0')), '.') BETWEEN ? AND ? ELSE FALSE END)".format(c=c)
+    side = "list_filter(string_split(split_part({c}, '::', %d), ':'), lambda x: x != '')".format(c=c)
+    left, right = side % 1, side % 2
+    return ("(CASE WHEN regexp_full_match({c}, '[0-9a-fA-F:]+') AND contains({c}, ':') THEN array_to_string(list_transform(list_concat(list_concat({l}, "
+            "list_transform(range(8 - len({l}) - len({r})), lambda x: '0')), {r}), lambda x: lpad(lower(x), 4, '0')), '') BETWEEN ? AND ? ELSE FALSE END)").format(c=c, l=left, r=right)
 
 
 class Logs:

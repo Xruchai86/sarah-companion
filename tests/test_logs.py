@@ -108,9 +108,28 @@ def test_filters(L):
     assert L.search('threat', {'q': 'trojan'})['total'] == 1, 'text search covers the category, case-insensitive'
     assert L.search('traffic', {'dst': '192.168.1.0/24'})['total'] == 2
     assert L.search('traffic', {'src': '2001:db8::/32'})['total'] == 1
+    n = L.search('traffic', {})['total']
+    assert L.search('traffic', {'src': '!2001:db8::/32'})['total'] == n - 1 and L.search('traffic', {'dst': '!192.168.1.0/24'})['total'] == n - 2, 'everything except'
     assert L.search('traffic', {'port': '22'})['total'] == 1 and L.search('traffic', {'port': '53'})['rows'][0]['proto'] == 'udp'
     assert L.search('app', {'host': '*.example.org'})['total'] == 1
     assert L.search('traffic', {'q': '100%'})['total'] == 0, 'a % in the text is a character, not a wildcard'
+
+
+def test_a_network_is_compared_without_an_extension_of_the_database():
+    import duckdb
+    import ipaddress
+    from app.logs import in_net, wide
+    con = duckdb.connect(':memory:', config={'autoinstall_known_extensions': 'false', 'autoload_known_extensions': 'false'})
+    A = ['192.168.1.9', '192.168.10.9', '10.0.0.1', '9.255.255.255', '0.0.0.0', '2001:db8::1', '2001:DB8:0:1::', '::', '::1', 'fe80::1:2', '2001:db8:1:2:3:4:5:6', '2001:0db8:0000:0000:0000:0000:0000:00ff', '', None, 'unsinn', '1.2.3', 'fe80::1%em0']
+    for net in ('192.168.1.0/24', '192.168.0.0/19', '10.0.0.0/8', '0.0.0.0/0', '192.168.1.9/32', '2001:db8::/32', '2001:db8::/64', '::/0', '::/127', 'fe80::/10', '2001:db8:1:2:3:4:5:4/126'):
+        n = ipaddress.ip_network(net)
+        for a in A:
+            try:
+                want = ipaddress.ip_address(a) in n if '%' not in str(a) else False
+            except ValueError:
+                want = False
+            got = con.execute('SELECT ' + in_net('x', n.version) + ' FROM (SELECT ?::VARCHAR AS x)', [wide(n[0]), wide(n[-1]), a]).fetchone()[0]
+            assert got is want, (net, a, got)
 
 
 def test_nothing_from_the_request_becomes_sql(L):

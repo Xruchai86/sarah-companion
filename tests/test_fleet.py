@@ -152,12 +152,12 @@ def test_a_hostile_report_does_no_harm(fl, tmp_path):
     fid, c = new(fl)
     pair(fl, c)
     fl.confirm(fid, True)
-    bad = {'host': 'x\ud800\u202e\x00' * 90, 'devices': float('inf'), 'incidents': True, 'cpu': -1, 'mem': float('nan'), 'right': ['full'], 'zones': [{'ifs': 5}] * 500, 'services': 'x', 'ha': {}, 'evil': 1}
+    bad = {'host': 'x\ud800\u202e\x00' * 90, 'devices': float('inf'), 'incidents': True, 'cpu': -1, 'mem': float('nan'), 'right': ['full'], 'zones': [{'ifs': 5}] * 500, 'services': 'x', 'ha': {}, 'can': ['lists', 'evil', 5], 'evil': 1}
     fl.c.t += 400
     assert fl.call('/report', {'id': fid, 'key': 'K' * 40, 'report': bad})[0] == 200
     r = one(fl, fid)['report']
     assert len(r['host']) <= 60 and not set(r['host']) & {'\ud800', '\u202e', '\x00'} and len(r['zones']) == 64 and 'evil' not in r
-    assert [r[k] for k in ('devices', 'incidents', 'cpu', 'mem', 'right', 'services', 'ha')] == [None, None, None, None, 'view', [], None]
+    assert [r[k] for k in ('devices', 'incidents', 'cpu', 'mem', 'right', 'services', 'ha')] == [None, None, None, None, 'view', [], None] and r['can'] == ['lists']
     json.loads((tmp_path / 'fleet' / 'fleet.json').read_text())
     for d in ([], None, 5, 'x', {'id': []}, {'id': fid, 'key': None}):
         assert fl.call('/report', d)[0] in (404, 410)

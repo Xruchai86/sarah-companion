@@ -248,8 +248,9 @@ Sperren, Virenfunde), das Firewall-Protokoll und Anmeldungen. Gesendet wird von 
 
 ## 5c. Zentrale: mehrere Firewalls an einem Ort (ab 1.11.0, Plugin mit dem Menüpunkt System › Zentrale)
 
-Seite `/zentrale` der App (auch unter „Mehr“). Die Zentrale sieht nur zu: Zustand, Fassungen, Auslastung, Dienste, Zonennamen, Anzahl der Geräte
-und der offenen Vorfälle. Ändern kann sie auf den Firewalls nichts.
+Seite `/zentrale` der App (auch unter „Mehr“). Die Zentrale sieht Zustand, Fassungen, Auslastung, Dienste, Zonennamen, Anzahl der Geräte und der
+offenen Vorfälle. Ändern kann sie ab Werk nichts. Gemeinsame Listen gibt es ab 1.12.0, siehe unten.
+Die Seite „Was schon geht“ nennt, was heute möglich ist und was noch kommt.
 
 1. Port **6515** am Container freigeben (Unraid-Vorlage: „Zentrale-Port“). Nicht ins Internet freigeben, entfernte Firewalls kommen durch einen Tunnel.
 2. In der Zentrale „Firewall hinzufügen“. Als Adresse die des Rechners eintragen, auf dem der Container läuft, nicht die eines Proxys davor.
@@ -269,6 +270,26 @@ und der offenen Vorfälle. Ändern kann sie auf den Firewalls nichts.
 Die Firewall ruft immer selbst an, etwa jede Minute, und prüft den Fingerabdruck unseres Zertifikats, bevor sie etwas sendet. In `/data/fleet` steht
 von jeder Firewall nur eine Prüfsumme ihres Schlüssels. Dieser Ordner gehört in die Sicherung: ohne ihn müssen alle neu gekoppelt werden.
 `HUB_PORT=0` schaltet die Zentrale aus.
+
+### Gemeinsame Listen (ab 1.12.0, Plugin ab 2.2.0)
+
+Gemeinsam sind: gesperrte Adressen, gesperrte und erlaubte Webseiten, Bedrohungslisten und deren Ausnahmen. Richtlinien und Profile folgen später.
+Eigene, Freunde & Familie und Kunden haben getrennte Listen.
+
+1. Unter **Änderungen** ein **Freigabe-Passwort** festlegen (mindestens 10 Zeichen, nicht das der App).
+2. Auf jeder Firewall unter **System › Zentrale** wählen, was die Zentrale darf: nur ansehen, vorschlagen oder übernehmen. Das geht nur dort.
+3. Unter **Listen** eintragen, was überall gelten soll. Damit ändert sich noch nichts.
+4. Unter **Änderungen** vergleichen. Jede Firewall rechnet selbst aus, was sich bei ihr ändern würde und was dort nicht geht.
+5. Mit dem Freigabe-Passwort auf der ersten Firewall übernehmen, danach auf den übrigen.
+
+- Nach einer Änderung muss die Firewall die Zentrale auf einer neuen Verbindung erreichen, und alle Dienste müssen laufen. Sonst nimmt sie die
+  Änderung nach 5 Minuten von selbst zurück. Die übrigen warten dann.
+- Einträge, die jemand auf der Firewall selbst angelegt hat, bleiben. In der App stehen sie als „nur hier“.
+- Zurücknehmen geht einen Tag lang, in der App und auf der Firewall. Frühere Stände stehen unter „Änderungen“.
+- Eigene Adressen im Heimnetz und die Adressen der Zentrale, des Tunnels, der Gateways und der DNS-Server lassen sich nicht sperren.
+- Jeder Auftrag ist unterschrieben (Ed25519). Der Schlüssel dafür liegt mit dem Freigabe-Passwort verschlüsselt in `/data/fleet/lists.json`. Ist das
+  Passwort vergessen, legst du ein neues fest. Dann muss jede Firewall auf ihrer Seite noch einmal zustimmen.
+- Im Cluster bekommt jedes Gerät die Änderung einzeln. Sperren und Weblisten gleicht der Cluster nicht ab.
 
 ## 6. Sicherheit
 

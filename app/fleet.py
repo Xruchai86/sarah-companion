@@ -1,6 +1,6 @@
 # Copyright (c) 2026 V.C. Alle Rechte vorbehalten.
-"""The central ("Zentrale"): firewalls that report here (os-scdeck central.py). Stage 1 only LISTENS - nothing here can change a firewall.
-The one exception is asked for on the firewall itself: a firewall whose owner lets distant ones in through it ("host", central_tunnel.py) gets
+"""The central ("Zentrale"): firewalls that report here (os-scdeck central.py). This file only LISTENS; what may be changed on a firewall, and how, is
+rollout.py. One thing is asked for on the firewall itself: a firewall whose owner lets distant ones in through it ("host", central_tunnel.py) gets
 the list of their public tunnel keys with every answer. Such a key opens the way to THIS port and to nothing else.
 
   who calls      always the firewall, on a port of its own (HUB_PORT, 6515): no firewall has to open anything, and this port has neither
@@ -40,8 +40,9 @@ AREAS = ('own', 'family', 'client')
 PLACES = ('near', 'far')
 TUNNELS = ('none', 'wireguard', 'tailscale', 'netbird', 'existing')
 RIGHTS = ('view', 'propose', 'full')
+CAN = ('lists',)          # what a firewall says its SC Deck lets a central change, whatever it is allowed to; more to come
 MESH = ('tailscale', 'netbird')
-CODE_TTL, TUN_TTL, TRIES, MAX_FW, MAX_BODY, SILENT = 600, 1800, 5, 64, 128 * 1024, 300
+CODE_TTL, TUN_TTL, TRIES, MAX_FW, MAX_BODY, SILENT = 600, 1800, 5, 64, 1024 * 1024, 300
 RE_ID, RE_HEX = re.compile(r'[0-9a-f]{12}'), re.compile(r'[0-9a-f]{64}')
 RE_WGKEY, RE_NET = re.compile(r'[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]='), re.compile(r'10\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)')
 RE_HOST = re.compile(r'(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*')
@@ -110,6 +111,7 @@ def clean(r):
     out['zones'] = [{'key': text(z.get('key'), 32), 'name': text(z.get('name'), 60), 'ifs': [text(i, 32) for i in z.get('ifs', [])[:16]] if isinstance(z.get('ifs'), list) else []}
                     for z in (r.get('zones') if isinstance(r.get('zones'), list) else [])[:64] if isinstance(z, dict)]
     out['services'] = [{'name': text(s.get('name'), 60), 'ok': s.get('ok') is True} for s in (r.get('services') if isinstance(r.get('services'), list) else [])[:40] if isinstance(s, dict)]
+    out['can'] = [c for c in CAN if c in r['can']] if isinstance(r.get('can'), list) else []
     out['ha'] = r.get('ha') if r.get('ha') in ('master', 'backup') else None
     out['ways'] = clean_ways(r.get('ways'))
     return out
@@ -145,6 +147,7 @@ class Fleet:
             log.error('%s ist nicht lesbar und liegt jetzt als fleet.json.defekt daneben', self.path)
             os.replace(self.path, self.path + '.defekt')
             self.d = {}
+        self.rollout = None                                      # rollout.py puts itself here
         self.cert = own_cert(self.dir)
         with open(self.cert[0], 'rb') as f:
             self.fp = hashlib.sha256(x509.load_pem_x509_certificate(f.read()).public_bytes(serialization.Encoding.DER)).hexdigest()
@@ -283,6 +286,7 @@ class Fleet:
             if n:
                 raise FleetError('Über diese Firewall %s. Entferne zuerst diese.' % ('ist noch eine andere verbunden' if n == 1 else 'sind noch %d andere verbunden' % n))
             self._forget(fid)
+            self._gone(str(fid), self.d[fid]['area'])
             del self.d[fid]
             self.save()
 
@@ -292,6 +296,8 @@ class Fleet:
             f = self._get(fid)
             if not name or area not in AREAS or any(k != fid and x['name'].lower() == name.lower() for k, x in self.d.items()):
                 raise FleetError('Der Name fehlt oder ist schon vergeben.')
+            if area != f['area']:                                # the lists of the areas have nothing to do with each other
+                self._gone(str(fid), f['area'])
             f.update(name=name, area=area)
             self.save()
 
@@ -346,6 +352,10 @@ class Fleet:
             self.save()
             return 200, {'id': p['fid']}
 
+    def _gone(self, fid, area):
+        if self.rollout:
+            self.rollout.gone(fid, area)
+
     def _who(self, d):
         """key = the hash the firewall sent when it was coupled is made from its key; here the hash of that hash is stored"""
         f = self.d.get(str(d.get('id')))
@@ -359,8 +369,12 @@ class Fleet:
                 return 410, {'error': 'gone'}                    # removed here, or the numbers did not match
             if f['state'] != 'active':
                 return 202, {'state': 'check'}
-            f['report'], f['t'] = clean(d.get('report')), int(self.clock())
+            if 'report' in d or 'ways' not in f['report']:             # in between a firewall only asks for the common lists
+                f['report'] = clean(d.get('report'))
+            f['t'] = int(self.clock())
             more = {'peers': self._peers(str(d['id']))} if 'wireguard' in f['report']['ways'] else {}
+            if self.rollout:
+                more.update(self.rollout.exchange(str(d['id']), f, d.get('lists')))
             if self.clock() - self.saved > 300:                  # a restart shows the last known state; the disk is not written every minute
                 self.save()
             return 200, {'state': 'active', 'name': f['name'], **more}
@@ -371,6 +385,7 @@ class Fleet:
             if not f:
                 return 410, {'error': 'gone'}
             f.update(state='left')
+            self._gone(str(d['id']), f['area'])
             f.pop('key', None)
             f.get('tun', {}).pop('k', None)
             self.save()

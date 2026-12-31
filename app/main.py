@@ -27,6 +27,7 @@ from .analyzer import Analyzer
 from .logs import Logs, BadQuery
 from .runner import Runner
 from .fleet import Fleet, FleetError, Hub
+from .rollout import RollError, Rollout, WrongPassword
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 PUSH_HOSTS = ('fcm.googleapis.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com', '.push.microsoft.com')
@@ -105,8 +106,10 @@ def create_app(env=None, start_poller=True):
     runner = Runner() if env.get('SARAH_RUNNER', '1') != '0' else None
     hub_port = int(env.get('HUB_PORT', '6515') or 0)                   # the central: firewalls report here (fleet.py), 0 = off
     fleet = Fleet(store.dir) if hub_port else None
+    rollout = Rollout(fleet) if fleet else None                        # one change for several of them (rollout.py)
+    release_throttle = Throttle()
     rulemap = {'t': 0, 'v': {}}
-    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner, 'fleet': fleet}
+    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner, 'fleet': fleet, 'rollout': rollout}
 
     def pw_ok(candidate):
         return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256', (candidate or '').encode(), salt, 200_000), pwhash)
@@ -425,6 +428,45 @@ def create_app(env=None, start_poller=True):
                 'code': lambda b: fleet.code(fid(b)), 'answer': lambda b: fleet.answer(fid(b), b.get('answer')), 'confirm': lambda b: fleet.confirm(fid(b), b.get('same') is True),
                 'rename': lambda b: fleet.rename(fid(b), b.get('name'), b.get('area')), 'remove': lambda b: fleet.remove(fid(b))}
         return fleet_call(does[what]) if what in does else err('Nicht gefunden.', 404)
+
+    # ---- common lists. The release password is asked for with every round and is throttled like the login, for everybody together
+    @app.get('/api/rollout')
+    def rollout_get():
+        g = guard(False)
+        if g:
+            return g
+        return jsonify(dict(rollout.public(), now=int(time.time()))) if rollout else err('Die Zentrale ist aus (HUB_PORT=0).', 404)
+
+    @app.post('/api/rollout/<what>')
+    def rollout_do(what):
+        g = guard(True)
+        if g:
+            return g
+        if not rollout:
+            return err('Die Zentrale ist aus (HUB_PORT=0).', 404)
+        b = body()
+        area, pw = str(b.get('area', '')), b.get('password')
+        does = {'edit': lambda: rollout.edit(area, b.get('list'), b.get('op'), b.get('value'), b.get('note')), 'feeds': lambda: rollout.feeds(area, b.get('feeds')),
+                'draft': lambda: rollout.draft(area, b.get('id')), 'local': lambda: rollout.local(b.get('id'), b.get('list'), b.get('value'), b.get('what')),
+                'check': lambda: rollout.check(area, b.get('fw')), 'rest': lambda: rollout.rest(area), 'cancel': lambda: rollout.cancel(area),
+                'release': lambda: rollout.release(area, pw, b.get('fw'), b.get('first')), 'undo': lambda: rollout.undo(area, pw, b.get('fw')),
+                'password': lambda: rollout.password(b.get('new'), b.get('old'))}
+        if what not in does:
+            return err('Nicht gefunden.', 404)
+        secret = what in ('release', 'undo') or (what == 'password' and b.get('old') is not None)
+        wait = release_throttle.check('release') if secret else 0
+        if wait:
+            return err('Zu viele Versuche. Bitte in %d Sekunden erneut versuchen.' % wait, 429, wait=wait)
+        try:
+            does[what]()
+        except WrongPassword as e:
+            release_throttle.fail('release')
+            return err(str(e))
+        except RollError as e:
+            return err(str(e))
+        if secret:
+            release_throttle.ok('release')
+        return jsonify(dict(rollout.public(), now=int(time.time())))
 
     # ------------------------------------------------------------ settings, push, certificate
     @app.get('/api/prefs')

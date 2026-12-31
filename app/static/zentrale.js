@@ -1,16 +1,16 @@
 /* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
-/* The central ("Zentrale", app/fleet.py): all firewalls that report here, adding one, what one of them says. Stage 1 only shows - there is no
-   button that changes a firewall. Everything a firewall reports is untrusted text: it only enters the page through esc().
+/* The central ("Zentrale", app/fleet.py): all firewalls that report here, adding one, what one of them says. The common lists and handing them out
+   are zentrale-listen.js, what works already and what comes later is zentrale-stand.js; both are loaded first and get their helpers from here. Everything a firewall reports is untrusted text: it only enters the page through esc().
    One page, three looks (passage, wasserlinie, signal), nothing moves. Asks every 10 s, while a firewall is being added every 3 s, never in a
    hidden tab; drawn only when something changed. tests/e2e_zentrale.py */
 (() => {
   'use strict';
   const $ = i => document.getElementById(i), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const AREA = {own: 'Eigene', family: 'Familie', client: 'Kunden'}, PLACE = {near: 'Vor Ort', far: 'Entfernt'}, TUN = {none: 'Direkt, im selben Netz', wireguard: 'WireGuard', tailscale: 'Tailscale', netbird: 'NetBird', existing: 'Vorhandener Tunnel'}, RIGHT = {view: 'Nur ansehen'};
+  const AREA = {own: 'Eigene', family: 'Freunde &amp; Familie', client: 'Kunden'}, PLACE = {near: 'Vor Ort', far: 'Entfernt'}, TUN = {none: 'Direkt, im selben Netz', wireguard: 'WireGuard', tailscale: 'Tailscale', netbird: 'NetBird', existing: 'Vorhandener Tunnel'}, RIGHT = {view: 'Nur ansehen', propose: 'Änderungen vorschlagen', full: 'Änderungen übernehmen'};
   const WAY = {wireguard: 'Kein fremder Dienst dazwischen, die Schlüssel liegen nur auf deinen Firewalls. Dein Anschluss zu Hause muss von außen erreichbar sein.', tailscale: 'Geht auch ohne eigene öffentliche Adresse. Ein Dienst verteilt die Schlüssel, ihm musst du vertrauen.',
     netbird: 'Wie Tailscale. Den Dienst kannst du auch selbst betreiben.', existing: 'Die Standorte sind schon verbunden, zum Beispiel über IPsec oder OpenVPN.'};
   const LOOKS = ['passage', 'wasserlinie', 'signal'], STEPS = ['Firewall', 'Verbindung', 'Code', 'Prüfen', 'Fertig'];
-  const S = {page: 'fw', d: null, err: '', login: false, area: '', open: '', edit: null, sure: false, add: null, busy: false, skew: 0, back: null};
+  const S = {page: 'fw', d: null, r: null, plan: '', err: '', login: false, area: '', open: '', edit: null, sure: false, add: null, busy: false, skew: 0, back: null};
 
   // ---------------------------------------------------------------- the server
   async function api(path, o) {
@@ -21,17 +21,24 @@
     return j;
   }
   function take(j) { S.d = j; S.login = false; S.err = ''; S.skew = j.now - Date.now() / 1000; follow(); }
-  let timer = 0;
+  let timer = 0, X = null, W = null;
   async function load() {
     clearTimeout(timer);
-    if (!document.hidden && !S.login && !S.busy) try { const j = await api('/api/fleet'); if (!S.busy) take(j); } catch (e) { if (e.message !== 'login') S.err = e instanceof TypeError ? 'Die App antwortet gerade nicht.' : e.message; }
-    draw(); timer = setTimeout(load, S.add ? 3000 : 10000);
+    if (!document.hidden && !S.login && !S.busy) try { const [j, r] = await Promise.all([api('/api/fleet'), api('/api/rollout')]); if (!S.busy) { S.r = r; take(j); } } catch (e) { if (e.message !== 'login') S.err = e instanceof TypeError ? 'Die App antwortet gerade nicht.' : e.message; }
+    draw(); timer = setTimeout(load, S.add || X.busy() ? 3000 : 10000);
   }
   async function send(what, o) {      /* -> the answer, or null with S.add.err / S.err set */
     if (S.busy) return null;
     S.busy = true;
     try { const j = await api('/api/fleet/' + what, o); take(j); return j; }
     catch (e) { const m = e instanceof TypeError ? 'Die App antwortet gerade nicht.' : e.message; if (S.add) S.add.err = m; else if (S.edit) S.edit.err = m; else toast(m); return null; }
+    finally { S.busy = false; }
+  }
+  async function roll(what, o) {      /* the common lists: -> the answer, or the reason why not in words */
+    if (S.busy) return 'Einen Moment, die letzte Eingabe läuft noch.';
+    S.busy = true;
+    try { S.r = await api('/api/rollout/' + what, o); return S.r; }
+    catch (e) { return e instanceof TypeError ? 'Die App antwortet gerade nicht.' : e.message; }
     finally { S.busy = false; }
   }
 
@@ -53,6 +60,7 @@
     if (f.silent) return ['bad', 'Meldet sich nicht'];
     if (n) return ['warn', n === 1 ? '1 Dienst steht' : n + ' Dienste stehen'];
     if (r.incidents) return ['warn', r.incidents === 1 ? '1 Vorfall offen' : num(r.incidents) + ' Vorfälle offen'];
+    const m = X.missing(f); if (m) return ['ask', m === 1 ? '1 Eintrag fehlt' : num(m) + ' Einträge fehlen'];
     return ['ok', 'Alles in Ordnung'];
   }
 
@@ -77,10 +85,10 @@
   const P = {
     fw() {
       const L = S.d.fw, A = Object.keys(AREA).filter(a => L.some(f => f.area === a)), show = L.filter(f => !S.area || f.area === S.area);
-      if (!L.length) return `<div class="empty"><h2>Noch keine Firewall</h2><p>Du legst sie hier an und bekommst einen Code. Den fügst du auf der Firewall unter System › Zentrale ein.</p>${b('new', 'Firewall hinzufügen', 'main')}</div>`;
-      return `<div class="tools">${A.length > 1 ? seg('area', [['', 'Alle']].concat(A.map(a => [a, AREA[a]])), S.area, 'Bereich') : ''}${b('new', 'Firewall hinzufügen', 'main end')}</div>
-        <div class="tbl fwt"><div class="tr th"><span>Firewall</span><span>Zustand</span><span>Leitung, rein und raus</span><span>Geräte</span><span>Zuletzt gemeldet</span><span>SC Deck</span></div>${show.map(f => { const r = f.report || {}, on = f.state === 'active' && f.last;
-          return `<button class="tr${f.silent ? ' still' : ''}" data-a="open" data-v="${f.id}"><span class="nm">${esc(f.name)}<small>${AREA[f.area]}${r.ha === 'backup' ? ', Backup im Cluster' : r.ha === 'master' ? ', Master im Cluster' : ''}</small></span><span>${tag(stat(f))}</span><span class="wt">${on && !f.silent ? `${rate(r.bps_in)}<i>, </i>${rate(r.bps_out)}` : '–'}</span><span class="dv">${on ? val(r.devices) : '–'}</span><span class="ls">${f.last ? ago(f.last) : '–'}</span><span class="vs">${val(r.plugin)}</span></button>`; }).join('')}</div>`;
+      if (!L.length) return `<div class="empty"><h2>Noch keine Firewall</h2><p>Hier siehst du später alle deine Firewalls auf einen Blick und änderst Dinge einmal für alle.</p><p>Lege zuerst eine an. Du bekommst einen Code und fügst ihn auf der Firewall unter System › Zentrale ein.</p><div class="tools">${b('new', 'Firewall hinzufügen', 'main')}${b('go', 'Was schon geht', '', 'what')}</div></div>`;
+      return `${W.guide()}<div class="tools">${A.length > 1 ? seg('area', [['', 'Alle']].concat(A.map(a => [a, AREA[a]])), S.area, 'Bereich') : ''}${b('new', 'Firewall hinzufügen', 'main end')}</div>
+        <div class="tbl fwt"><div class="tr th"><span>Firewall</span><span>Zustand</span><span>Zentrale darf</span><span>Leitung, rein und raus</span><span class="dv">Geräte</span><span>Zuletzt gemeldet</span><span class="vs">SC Deck</span></div>${show.map(f => { const r = f.report || {}, on = f.state === 'active' && f.last;
+          return `<button class="tr${f.silent ? ' still' : ''}" data-a="open" data-v="${f.id}"><span class="nm">${esc(f.name)}<small>${AREA[f.area]}${r.ha === 'backup' ? ', Backup im Cluster' : r.ha === 'master' ? ', Master im Cluster' : ''}</small></span><span>${tag(stat(f))}</span><span class="rg">${on ? W.may(f) : '–'}</span><span class="wt">${on && !f.silent ? `${rate(r.bps_in)}<i>, </i>${rate(r.bps_out)}` : '–'}</span><span class="dv">${on ? val(r.devices) : '–'}</span><span class="ls">${f.last ? ago(f.last) : '–'}</span><span class="vs">${val(r.plugin)}</span></button>`; }).join('')}</div>`;
     },
     add() {
       const g = S.add, V = [
@@ -97,7 +105,7 @@
         () => { const f = fw(g.id) || {}, n = String(f.number || '');
           return `<h2>Zeigt ${esc(f.name)} dieselbe Zahl?</h2><p>Sie steht dort unter System › Zentrale. Sind beide gleich, sitzt niemand dazwischen.</p><div class="nums"><div><small>Zentrale</small><b>${esc(n.slice(0, 3))} ${esc(n.slice(3))}</b></div></div>`; },
         () => { const f = fw(g.id) || {}, r = f.report || {};
-          return `<h2>${esc(f.name)} ist verbunden</h2><p>Die Zentrale liest nur mit. Auf der Firewall hat sich nichts geändert.</p>${f.last ? kv('Zustand', tag(stat(f))) + kv('OPNsense', val(r.opnsense)) + kv('SC Deck', val(r.plugin)) + kv('Geräte online', val(r.devices)) + kv('Zonen', val((r.zones || []).map(z => z.name).join(', '))) : '<p class="note mt">Die erste Meldung kommt in den nächsten Sekunden.</p>'}`; }];
+          return `<h2>${esc(f.name)} ist verbunden</h2><p>Die Zentrale darf erst einmal nur ansehen. Was als Nächstes möglich ist, steht über der Liste deiner Firewalls.</p>${f.last ? kv('Zustand', tag(stat(f))) + kv('OPNsense', val(r.opnsense)) + kv('SC Deck', val(r.plugin)) + kv('Geräte online', val(r.devices)) + kv('Zonen', val((r.zones || []).map(z => z.name).join(', '))) : '<p class="note mt">Die erste Meldung kommt in den nächsten Sekunden.</p>'}`; }];
       const foot = [() => b('next', 'Weiter', 'main') + b('cancel', 'Abbrechen'), () => b('next', 'Code erzeugen', 'main') + b('prev', 'Zurück'), () => { const f = fw(g.id) || {}; return (f.state === 'new' && f.tunnel === 'wireguard' && f.code_until > now() ? b('answer', 'Tunnel verbinden', 'main') : '') + b('cancel', 'Später fortsetzen'); }, () => b('yes', 'Ja, dieselbe Zahl', 'main') + b('no', 'Nein, abbrechen'), () => b('cancel', 'Zur Liste', 'main')][g.st]();
       return `<ol class="stp">${STEPS.map((t, i) => `<li class="${i < g.st ? 'done' : i === g.st ? 'cur' : ''}"${i === g.st ? ' aria-current="step"' : ''}>${t}</li>`).join('')}</ol><section class="card set">${V[g.st]()}<p class="err" id="err" role="alert">${esc(g.err)}</p><div class="tools foot">${foot}</div></section>`;
     }
@@ -111,30 +119,37 @@
       <h3>Fassungen</h3>${kv('OPNsense', val(r.opnsense))}${kv('SC Deck', val(r.plugin))}
       ${svc.length ? `<h3>Dienste</h3>${svc.map(s => kv(esc(s.name), tag(s.ok ? ['ok', 'läuft'] : ['bad', 'steht']))).join('')}` : ''}
       ${(r.zones || []).length ? `<h3>Zonen</h3>${r.zones.map(z => kv(esc(z.name), esc(z.ifs.join(', ')) || '–')).join('')}` : ''}` : '';
-    const link = `<h3>Verbindung</h3>${kv('Weg', (TUN[f.tunnel] || esc(f.tunnel)) + (f.via && fw(f.via) ? ' über ' + esc(fw(f.via).name) : ''))}${Object.keys(r.ways || {}).length ? kv('Lässt entfernte herein', Object.keys(WAY).filter(k => r.ways[k]).map(k => TUN[k]).join(', ')) : ''}${kv('Adresse der Zentrale', esc(ip6(f.host) + ':' + f.port))}${on ? kv('Die Zentrale darf', RIGHT.view) + kv('Verbunden seit', new Date(f.since * 1000).toLocaleDateString('de-DE')) : ''}`;
+    const link = `<h3>Verbindung</h3>${kv('Weg', (TUN[f.tunnel] || esc(f.tunnel)) + (f.via && fw(f.via) ? ' über ' + esc(fw(f.via).name) : ''))}${Object.keys(r.ways || {}).length ? kv('Lässt entfernte herein', Object.keys(WAY).filter(k => r.ways[k]).map(k => TUN[k]).join(', ')) : ''}${kv('Adresse der Zentrale', esc(ip6(f.host) + ':' + f.port))}${on ? kv('Verbunden seit', new Date(f.since * 1000).toLocaleDateString('de-DE')) : ''}`;
     const go = f.state === 'check' ? b('check', 'Zahl vergleichen', 'main wide', f.id) : on || (f.state === 'tunnel' && !tunLate(f)) ? '' : (f.state === 'new' && f.tunnel === 'wireguard' && f.code_until > now() ? b('back', 'Antwortcode eingeben', 'main wide', f.id) + b('code', 'Neuer Code', 'wide', f.id) : b('code', 'Code erzeugen', 'main wide', f.id));
     const foot = S.sure ? `<p class="small">Die Zentrale vergisst diese Firewall. Auf der Firewall selbst ändert sich nichts.</p>${b('remove', 'Ja, entfernen', 'main', f.id)}${b('unsure', 'Doch nicht')}` : b('edit', 'Umbenennen', '', f.id) + b('sure', 'Entfernen');
-    return `${top}<p class="sent">${say}</p>${go}${data}${link}<div class="df">${foot}</div>`;
+    return `${top}<p class="sent">${say}</p>${go}${on && f.last ? W.right(f) : ''}${X.here(f)}${data}${link}<div class="df">${foot}</div>`;
   }
   const loginBox = () => `<form class="card set" id="login"><h2>Anmelden</h2><label class="fld"><span>Passwort der App</span><input id="pw" type="password" autocomplete="current-password"></label><p class="err" role="alert">${esc(S.err)}</p><div class="tools foot"><button class="btn main">Anmelden</button></div></form>`;
+
+  X = window.ZentraleListen({S, esc, b, tag, seg, kv, opt, now, ago, fw, AREA, stat, roll, load, draw: () => draw(), toast: t => toast(t), go: v => A.go(v)});
+  W = window.ZentraleStand({S, b, tag, RIGHT, toast: t => toast(t), usable: X.usable, tried: X.tried});
+  Object.assign(P, X.P, W.P);
+  const TITLE = {fw: 'Firewalls', add: 'Firewall hinzufügen', lists: 'Listen', roll: 'Änderungen', what: 'Was schon geht'};
 
   // ---------------------------------------------------------------- drawing: only what changed, the cursor stays where it was
   function put(el, html) {
     if (el._h === html) return;
     const a = document.activeElement, id = a && el.contains(a) && a.id, sel = id && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, key = a && el.contains(a) && a.dataset.a ? `[data-a="${a.dataset.a}"][data-v="${a.dataset.v}"]` : '', top = el.scrollTop;
+    const pw = [...el.querySelectorAll('input[type=password]')].map(x => [x.id, x.value]);      /* a password is never part of the page's text */
     el._h = html; el.innerHTML = html; el.scrollTop = top;
+    pw.forEach(([i, v]) => { const x = v && $(i); if (x) x.value = v; });
     const n = id ? $(id) : key ? el.querySelector(key) : null;
     if (n) { n.focus({preventScroll: true}); if (sel) try { n.setSelectionRange(...sel); } catch (_e) { /* a field without a cursor */ } }
   }
   function draw(top) {
-    const L = (S.d && S.d.fw) || [], act = L.filter(f => f.state === 'active'), warn = L.filter(f => ['bad', 'warn'].includes(stat(f)[0])).length, page = S.add ? 'add' : 'fw';
-    $('title').textContent = S.login ? 'Zentrale' : page === 'add' ? 'Firewall hinzufügen' : 'Firewalls';
-    $('sub').textContent = S.login || page === 'add' || !S.d ? '' : !L.length ? '' : !act.length ? 'Noch keine ist verbunden' : `${act.length} verbunden, ${warn ? (warn === 1 ? '1 braucht dich' : warn + ' brauchen dich') : 'alles in Ordnung'}`;
-    put($('nav'), S.login ? '' : `<button class="t" data-a="cancel" ${page === 'fw' ? 'aria-current="page"' : ''}>Firewalls${warn ? `<b>${warn}</b>` : ''}</button><button class="t" data-a="new" ${page === 'add' ? 'aria-current="page"' : ''}>Hinzufügen</button><a class="t" href="/">S.A.R.A.H.</a>`);
+    const L = (S.d && S.d.fw) || [], act = L.filter(f => f.state === 'active'), warn = L.filter(f => ['bad', 'warn'].includes(stat(f)[0])).length, page = S.add ? 'add' : S.page, wait = S.r ? X.open() : 0;
+    $('title').textContent = S.login ? 'Zentrale' : TITLE[page];
+    $('sub').textContent = S.login || page === 'add' || !S.d ? '' : page === 'what' ? '' : page !== 'fw' ? X.sub(page) : !L.length ? '' : !act.length ? 'Noch keine ist verbunden' : `${act.length} verbunden, ${warn ? (warn === 1 ? '1 braucht dich' : warn + ' brauchen dich') : 'alles in Ordnung'}`;
+    put($('nav'), S.login ? '' : `${['fw', 'lists', 'roll', 'what'].map(k => `<button class="t" data-a="go" data-v="${k}" ${page === k ? 'aria-current="page"' : ''}>${TITLE[k]}${k === 'fw' && warn ? `<b>${warn}</b>` : k === 'roll' && wait ? `<b>${wait}</b>` : ''}</button>`).join('')}<button class="t new" data-a="new" ${page === 'add' ? 'aria-current="page"' : ''}>Hinzufügen</button><a class="t" href="/">S.A.R.A.H.</a>`);
     put($('main'), S.login ? loginBox() : !S.d ? `<p class="none">${esc(S.err || 'Wird geladen …')}</p>` : (S.err ? `<p class="note bad" role="alert">${esc(S.err)} Der Stand unten ist von vorhin.</p>` : '') + P[page]());
-    const f = !S.login && S.open && fw(S.open), dr = $('drawer'), was = !dr.hidden;
+    const pl = !S.login && S.plan && page === 'roll' ? X.planBox(S.plan) : '', f = pl || (!S.login && S.open && fw(S.open)), dr = $('drawer'), was = !dr.hidden;
     dr.hidden = $('shade').hidden = !f; document.body.classList.toggle('lock', !!f);
-    if (f) { put(dr, drawer(f)); if (!was) { dr.scrollTop = 0; dr.focus(); } } else { S.open = ''; dr._h = null; if (was && S.back) { const x = document.querySelector(`[data-a="open"][data-v="${S.back}"]`); if (x) x.focus(); } }
+    if (f) { put(dr, pl || drawer(f)); if (!was) { dr.scrollTop = 0; dr.focus(); } } else { S.open = S.plan = ''; dr._h = null; dr.innerHTML = ''; if (was && S.back) { const x = document.querySelector(`:is([data-a="open"],[data-a="rfw"])[data-v="${S.back}"]`); if (x) x.focus(); } }
     document.querySelectorAll('#looks button').forEach(x => x.setAttribute('aria-pressed', x.dataset.l === document.body.dataset.look));
     if (top === true) scrollTo(0, 0);
   }
@@ -155,6 +170,7 @@
     Object.assign(S.add, {st: 2, id, code: j.code, until: j.until, err: '', back: ''}); S.open = ''; load();
   }
   const A = {
+    go: v => { S.page = v; S.add = null; S.open = S.plan = ''; draw(true); },
     new: () => { S.open = ''; S.add = {st: 0, name: '', area: 'own', place: 'near', tun: 'wireguard', via: '', back: '', host: location.hostname, port: String((S.d && S.d.port) || 6515), err: '', id: '', code: '', until: 0}; draw(true); const i = $('g-name'); if (i) i.focus(); },
     cancel: () => { S.add = null; S.open = ''; draw(true); }, prev: () => { S.add.st--; S.add.err = ''; },
     addarea: v => { S.add.area = v; }, addplace: v => { S.add.place = v; }, addtun: v => { S.add.tun = v; S.add.err = ''; }, addvia: v => { S.add.via = v; }, area: v => { S.area = v; },
@@ -170,12 +186,13 @@
     async yes() { if (await send('confirm', {id: S.add.id, same: true})) load(); },
     async no() { const id = S.add.id; if (await send('confirm', {id, same: false})) { S.add = null; S.open = ''; toast('Abgebrochen. Dieser Schlüssel gilt nicht.'); } },
     async copy() { try { await navigator.clipboard.writeText(S.add.code); toast('Kopiert'); } catch (_e) { const r = document.createRange(); r.selectNodeContents($('code')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); let ok = false; try { ok = document.execCommand('copy'); } catch (_f) { /* then by hand */ } toast(ok ? 'Kopiert' : 'Markiert, jetzt kopieren'); } },
-    open: v => { S.open = S.back = v; S.edit = null; S.sure = false; }, close: () => { S.open = ''; S.edit = null; S.sure = false; },
+    open: v => { S.open = S.back = v; S.edit = null; S.sure = false; }, close: () => { S.open = S.plan = ''; S.edit = null; S.sure = false; },
     edit: v => { const f = fw(v); S.edit = {name: f.name, area: f.area, err: ''}; }, unedit: () => { S.edit = null; }, earea: v => { S.edit.area = v; },
     async save(v) { S.edit.err = ''; if (await send('rename', {id: v, name: S.edit.name, area: S.edit.area})) S.edit = null; },
     sure: () => { S.sure = true; }, unsure: () => { S.sure = false; },
     async remove(v) { if (await send('remove', {id: v})) { S.open = ''; S.sure = false; toast('Entfernt'); } }
   };
+  Object.assign(A, X.A, W.A, {rfw: v => { S.plan = S.back = v; }});
   document.addEventListener('click', async e => {
     const l = e.target.closest('[data-l]'), x = e.target.closest('[data-a]');
     if (l) return look(l.dataset.l);
@@ -184,9 +201,10 @@
   });
   document.addEventListener('input', e => { const k = e.target.dataset.g; if (!k) return; if (k === 'ename') S.edit.name = e.target.value; else if (S.add) { S.add[k] = e.target.value; if (S.add.err) { S.add.err = ''; $('err').textContent = ''; } } });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && S.open) { A.close(); draw(); }
+    if (e.key === 'Escape' && (S.open || S.plan)) { A.close(); draw(); }
     if (e.key === 'Enter' && e.target.dataset && e.target.dataset.g) { e.preventDefault(); const m = document.querySelector((S.edit ? '#drawer' : '#main') + ' .btn.main'); if (m) m.click(); }
-    if (e.key === 'Tab' && S.open) { const F = [...$('drawer').querySelectorAll('button, input')], i = F.indexOf(document.activeElement); if (F.length && (e.shiftKey ? i <= 0 : i === F.length - 1)) { e.preventDefault(); F[e.shiftKey ? F.length - 1 : 0].focus(); } }
+    if (e.key === 'Enter' && e.target.type === 'password' && e.target.id !== 'pw') { const m = e.target.closest('section').querySelector('.btn.main'); if (m) m.click(); }
+    if (e.key === 'Tab' && (S.open || S.plan)) { const F = [...$('drawer').querySelectorAll('button, input')], i = F.indexOf(document.activeElement); if (F.length && (e.shiftKey ? i <= 0 : i === F.length - 1)) { e.preventDefault(); F[e.shiftKey ? F.length - 1 : 0].focus(); } }
   });
   document.addEventListener('submit', async e => {
     e.preventDefault(); if (e.target.id !== 'login') return;
