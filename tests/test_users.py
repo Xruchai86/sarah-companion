@@ -183,7 +183,7 @@ def routes(app):
 
 WHAT = {'/api/fleet/<what>': ('add', 'code', 'answer', 'confirm', 'rename', 'remove'), '/api/rollout/<what>': ('edit', 'feeds', 'draft', 'local', 'check', 'rest', 'cancel', 'release', 'undo', 'password'),
         '/api/main/<what>': ('take', 'here', 'pick', 'picked', 'check', 'forget', 'fit', 'release', 'undo', 'cancel'), '/api/users/<what>': ('add', 'change', 'restart', 'remove', 'grant'),
-        '/api/cert/<what>': ('start', 'now', 'off'), '/api/ways/<what>': ('save', 'drop', 'release', 'cancel'), '/api/rules/<what>': ('ask', 'pick', 'picked', 'get', 'put', 'drop', 'clear', 'settle', 'check', 'release', 'rest', 'cancel', 'undo'), '/api/areas/<what>': ('ask', 'get', 'put', 'drop', 'clear', 'settle', 'check', 'release', 'rest', 'cancel', 'undo'), '/api/sarahs/<what>': ('set', 'guard', 'serve'), '/api/ai/<what>': ('models', 'set', 'nospare', 'off', 'probe', 'stop')}
+        '/api/cert/<what>': ('start', 'now', 'off'), '/api/ways/<what>': ('save', 'drop', 'release', 'cancel'), '/api/rules/<what>': ('ask', 'pick', 'picked', 'get', 'put', 'drop', 'clear', 'settle', 'check', 'release', 'rest', 'cancel', 'undo'), '/api/areas/<what>': ('ask', 'get', 'put', 'drop', 'clear', 'settle', 'check', 'release', 'rest', 'cancel', 'undo'), '/api/cases/<what>': ('on', 'online', 'source', 'load', 'back', 'decide', 'again', 'note', 'unnote', 'search'), '/api/sarahs/<what>': ('set', 'guard', 'serve'), '/api/ai/<what>': ('models', 'set', 'nospare', 'off', 'probe', 'stop')}
 
 
 def calls(box):

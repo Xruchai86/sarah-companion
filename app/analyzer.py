@@ -143,6 +143,7 @@ class Analyzer:
         self.server = None
         from .feeder import Feeder
         self.feeder = Feeder()
+        self.feeds, self.feeds_for, self.eves = {'': self.feeder}, lambda site: False, {}      # of each firewall; main.py: does it want one?; its last line of Suricata
         self.k2source = None                                       # main.py: () -> the firewall's rulemap answer (k2_relabel)
         self.home, self.home_asked = self.read_home(self.dir), 0
         self.open = {}                                             # connections of each firewall
@@ -180,8 +181,10 @@ class Analyzer:
             self.c['received'] += 1
             self.c['last'] = int(time.time())
             self.last[site] = self.c['last']
-            if line[:2] == b'E ' and not site:
-                self.c['last_eve'] = self.c['last']
+            if line[:2] == b'E ':
+                self.eves[site] = self.c['last']
+                if not site:
+                    self.c['last_eve'] = self.c['last']
             self.c['senders'][sender] = self.c['senders'].get(sender, 0) + 1
         try:
             if site and self.q.qsize() > QUEUE_MAX // 2:          # a flood from elsewhere leaves room for S.A.R.A.H.'s own firewall
@@ -369,9 +372,9 @@ class Analyzer:
                 before = self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0]
                 with self.late('eve'):
                     self.con.execute(EVE_SQL, [site, path])
-                if self.feeder and not site:
+                if not site or self.feeds_for(site):
                     try:
-                        self.feeder.pick(self.con, path)               # what the DECK on the firewall needs (Analyzer mode)
+                        self.feeds.setdefault(site, type(self.feeder)()).pick(self.con, path)               # what the DECK on the firewall needs (Analyzer mode)
                     except Exception:
                         log.exception('analyzer: feed records not picked')
                 n = self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0] - before
@@ -477,9 +480,10 @@ class Analyzer:
             if m.get('central') in self.maps or m.get('central') in self.last:
                 self.set_home(m['central'])
             done += self.k2_apply(m)
-        for site in wait - {''}:
-            if self.maps.get(site):
-                done += self.k2_apply(self.maps[site], site)
+        for site in wait:
+            m = self.maps.get(site or self.home) if site or not self.k2source else None      # without the direct way its own connection brings the names
+            if m:
+                done += self.k2_apply(m, site)
         return done
 
     def k2_apply(self, m, site=''):
@@ -504,6 +508,18 @@ class Analyzer:
                                          'AND %s.%s + %d <= k2map.hi AND %s.site = ?' % (table, table, table, col, table, col, width, table), [site]).fetchone()[0]
             self.con.execute('DELETE FROM k2map')
         return done
+
+    def feed_all(self, way, stop):
+        """what the DECK on each connected firewall needs of its own lines (feeder.py), over its connection; the one of the direct way has Feeder.run"""
+        while not stop.wait(60):
+            for site in {'', *self.eves}:
+                if not self.feeds_for(site):
+                    if site:
+                        self.feeds.pop(site, None)
+                    continue
+                now = time.time()
+                f = self.feeds.setdefault(site, type(self.feeder)())
+                f.deliver(way(site), 0 <= now - self.last.get(site, 0) < 600 and now - max(self.eves.get(site, 0), self.c['last_eve'] if not site else 0) < 86400)
 
     def rollup(self, now=None):
         """complete hours of fw and eve into fw_h / eve_h (each hour once: rollup.upto) -> rows written"""

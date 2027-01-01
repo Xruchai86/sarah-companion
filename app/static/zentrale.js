@@ -163,7 +163,7 @@
     const out = S.login || S.setup; document.body.dataset.page = out ? 'login' : page; document.body.dataset.home = N.home();
     $('title').textContent = out ? 'SC Manager' : TITLE[page];
     $('sub').textContent = out || page === 'add' ? '' : E.P[page] ? E.sub() : B.P[page] ? B.sub() : N.P[page] ? N.sub(page) : mine(page) ? K.sub(page) : !S.d ? '' : ['what', 'look', 'ways'].includes(page) ? '' : page === 'main' ? M.sub() : page !== 'fw' ? X.sub(page) : !L.length ? '' : !act.length ? 'Noch keine ist verbunden' : `${act.length} verbunden, ${warn ? (warn === 1 ? '1 braucht dich' : warn + ' brauchen dich') : 'alles in Ordnung'}`;
-    put($('nav'), out || !(S.d || S.err) ? '' : K.nav(page)); put($('here'), out || !(S.d || S.err) ? '' : K.here(page)); $('gear').hidden = out;
+    K.which(out ? '' : page); put($('nav'), out || !(S.d || S.err) ? '' : K.nav(page)); put($('here'), out || !(S.d || S.err) ? '' : K.here(page)); $('gear').hidden = out;
     if (page === 'add') $('gear').setAttribute('aria-current', 'false'); else $('gear').setAttribute('aria-current', K.group(page)[0] === 'sys');
     $('shade').className = K.opened() ? 'pg' : '';
   }

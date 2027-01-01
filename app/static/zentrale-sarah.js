@@ -3,7 +3,7 @@
    is a right, so the settings go out with the release password. Which model she asks stands on the page "KI" (zentrale-wege.js). tests/e2e_sarah.py */
 window.ZentraleSarah = Z => {
   'use strict';
-  const {S, esc, b, tag, seg, kv, ago, AREA} = Z, U = {d: null, err: '', at: '', f: null, g: '', wait: false, timer: 0};
+  const {S, esc, b, tag, seg, kv, ago, AREA} = Z, F = window.ZentraleFaelle(Z), U = {d: null, err: '', at: '', f: null, g: '', wait: false, timer: 0};
   const val = i => { const e = document.getElementById(i); return e ? e.value : ''; }, err = at => (U.err && U.at === at ? `<p class="err" role="alert">${esc(U.err)}</p>` : '');
   const pw = id => `<label class="fld"><span>Freigabe-Passwort</span><input id="${id}" type="password" autocomplete="off"></label>`, fld = (l, t, s = '') => `<div class="fld"><span>${l}</span>${t}${s ? `<small>${s}</small>` : ''}</div>`;
   const MODE = [['observe', 'Beobachten'], ['propose', 'Vorschlagen'], ['auto', 'Selbst handeln']], MAY = [['off', 'Aus'], ['dry', 'Nur melden'], ['on', 'Selbst tun']], ON = [['on', 'An'], ['off', 'Aus']];
@@ -53,10 +53,11 @@ window.ZentraleSarah = Z => {
   function page() {
     const d = U.d;
     if (!d) return `<p class="none">${esc(U.err || 'Wird geladen …')}</p>`;
-    return head(d) + (U.f ? form() : `<section class="card wide"><h2>Firewalls</h2><p>Jede Firewall wählt selbst, ob sie von hier eingestellt wird. Firewalls von Freunden, Familie und Kunden bekommen erst Antworten, wenn du sie hier einschaltest.</p>${err('list')}${d.fw.map(f => one(f, d)).join('') || '<p class="small mt">Noch keine Firewall ist verbunden.</p>'}</section>`);
+    return head(d) + (U.f ? form() : `<section class="card wide"><h2>Firewalls</h2><p>Jede Firewall wählt selbst, ob sie von hier eingestellt wird. Firewalls von Freunden, Familie und Kunden bekommen erst Antworten, wenn du sie hier einschaltest.</p>${err('list')}${d.fw.map(f => one(f, d)).join('') || '<p class="small mt">Noch keine Firewall ist verbunden.</p>'}</section>${F.page()}`);
   }
   async function load() {
     clearTimeout(U.timer);
+    await F.load();
     try { U.d = await Z.api('/api/sarahs'); } catch (e) { if (!U.d) U.err = e instanceof TypeError ? 'Die App antwortet gerade nicht.' : e.message; }
     if (S.page === 'sarah') U.timer = setTimeout(async () => { if (S.page === 'sarah' && !S.login) { await load(); Z.draw(); } }, 10000);
   }
@@ -82,5 +83,5 @@ window.ZentraleSarah = Z => {
   };
   ['enabled', 'mode', 'obfuscate', 'sensors', 'a_inv', 'inv_abuse', ...RIGHT.map(r => r[0])].forEach(k => { A['sa_' + k] = v => { U.f[k] = v; }; });
   document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.sa; if (k && U.f) U.f[k] = e.target.value; });
-  return {A, page, load, leave: () => { clearTimeout(U.timer); Object.assign(U, {f: null, g: '', err: ''}); }};
+  return {A: Object.assign(A, F.A), page, load, leave: () => { F.leave(); clearTimeout(U.timer); Object.assign(U, {f: null, g: '', err: ''}); }};
 };

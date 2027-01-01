@@ -67,19 +67,28 @@ window.ZentraleKern = Z => {
   }
   /* the firewall S.A.R.A.H. looks at (set where the app was installed): its protection has no place of its own in the menu */
   function direct() {
-    const d = sy && Z.may('protect') && sy.state(); if (!d) return '';
+    const d = sy && Z.may('protect') && sy.state(); if (!d || d.none || d.fw) return '';
     return `<section class="card dc"><div class="lh"><h2>S.A.R.A.H. schaut auf</h2><span>${d.stale ? 'nicht erreichbar' : 'verbunden'}</span></div><p>${esc(d.host)}</p><div class="tools">${b('go', 'Schutz ansehen', '', 'protect')}${b('go', 'Zertifikat', '', 'link')}</div></section>`;
   }
   const looks = () => `<div class="card"><h3>Aussehen</h3><div class="seg">${[['passage', 'Passage'], ['wasserlinie', 'Wasserlinie'], ['signal', 'Signal']].map(([k, t]) => `<button data-l="${k}" class="${document.body.dataset.look === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
   function sub(page) {
     const L = list(), A = L.filter(f => f.state === 'active').length, w = trouble().length, d = sy && sy.state();
     if (page === 'core') return !L.length ? '' : w ? `${w} von ${L.length} ${L.length === 1 ? 'Firewall braucht' : 'Firewalls ' + (w === 1 ? 'braucht' : 'brauchen')} dich` : A === L.length ? (A === 1 ? 'Deine Firewall ist in Ordnung' : `Alle ${A} Firewalls sind in Ordnung`) : `${A} von ${L.length} Firewalls verbunden`;
-    if (KEPT.includes(page) && d) return sy.sources() > 1 ? 'Hier gesammelt und aufbewahrt' : 'Hier gesammelt, nur von ' + d.host + (d.stale ? ', der Stand ist von vorhin' : '');
-    return ['note', 'look'].includes(page) || !d ? '' : 'Gemeldet von ' + d.host + (d.stale ? ', der Stand ist von vorhin' : '');
+    if (KEPT.includes(page) && d && !d.none) return sy.sources() > 1 ? 'Hier gesammelt und aufbewahrt' : 'Hier gesammelt, nur von ' + d.host + (d.stale ? ', der Stand ist von vorhin' : '');
+    return ['note', 'look'].includes(page) || !d || d.none ? '' : 'Gemeldet von ' + d.host + (d.stale ? ', der Stand ist von vorhin' : '');
   }
 
+  /* which firewall the pages of S.A.R.A.H. show, when there is more than one to choose from */
+  const SEES = ['core', 'protect', 'incidents', 'probe', 'better', 'actions', 'link'];
+  function which(page) {
+    const el = $('which'), d = sy && sy.state(), L = d && d.fws || []; el.hidden = L.length < 2 || !SEES.includes(page); if (el.hidden) return;
+    const h = L.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join(''); if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    if (document.activeElement !== el) el.value = d.fw;
+  }
+  $('which').addEventListener('change', e => { sy.choose(e.target.value); e.target.blur(); });
+
   if (window.Sarah) sy = window.Sarah({get el() { return $('main'); }, login: () => Z.login(), toast: (t, bad) => Z.toast(t, bad), changed: () => Z.changed(), worst, fleet, looks});
-  return {TITLE, nav, here, sub, group, from, first, looks, direct, sy, last,
+  return {TITLE, nav, here, which, sub, group, from, first, looks, direct, sy, last,
     A: {grp: v => { const g = G.find(x => x[0] === v), P = has(g); if (group(S.add ? 'add' : S.page) === g && P.length > 1 && matchMedia('(max-width:899px)').matches) { open = !open; return; } Z.go(P.includes(last[v]) ? last[v] : P[0]); }, pages: () => { open = !open; }},
     shut: () => { const o = open; open = false; return o; }, opened: () => open};
 };

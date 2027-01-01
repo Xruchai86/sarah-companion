@@ -139,7 +139,8 @@ class Ai:
         """one question to one model -> (reply, counters)"""
         try:
             return self._ask({'system': q['system'], 'user': q['user'], 'limit': q['limit'],
-                              'model': {'url': m['url'], 'model': m['model'], 'think': think_mode(m['model'], m['think']), 'num_predict': OUT.get(m['think'], 900), 'num_ctx': 8192, 'temperature': 0.2}})
+                              'model': {'url': m['url'], 'model': m['model'], 'think': think_mode(m['model'], m['think']), 'num_predict': max(OUT.get(m['think'], 900), q.get('tokens') or 0), 'num_ctx': 8192, 'temperature': 0.2,
+                                        **({'format': q['format']} if q.get('format') else {})}})
         except RuntimeError as e:
             raise AiError(why(e)) from None
 

@@ -42,7 +42,7 @@ TUNNELS = ('none', 'wireguard', 'tailscale', 'netbird', 'existing')
 RIGHTS = ('view', 'propose', 'full')
 MORE = ('net', 'wan', 'dns', 'fw', 'vpn', 'routes', 'services', 'system', 'users', 'update', 'deck_guards', 'deck_profiles', 'deck_nat', 'deck_tls', 'deck_net', 'deck_logs', 'deck_system')  # areas.py: the same as AREAS in central_areas.py
 SCOPES = ('lists', 'main', 'ways', 'edit') + MORE  # what a firewall can allow, each on its own (central_lists.py AREAS); what is not in its report is not allowed
-CAN = ('lists', 'main', 'ways', 'edit', 'areas')  # what a firewall says its SC Deck lets a central change, whatever it is allowed to; more to come
+CAN = ('lists', 'main', 'ways', 'edit', 'areas', 'ask')  # what a firewall says its SC Deck lets a central change, whatever it is allowed to; more to come
 MESH = ('tailscale', 'netbird')
 CODE_TTL, TUN_TTL, TRIES, MAX_FW, MAX_BODY, SILENT = 600, 1800, 5, 64, 1024 * 1024, 300
 HOLD = 50                 # an open call is answered after this at the latest: shorter than what routers in between forget
@@ -169,6 +169,7 @@ class Fleet:
             self.d = {}
         self.sink, self.sums = None, {}                          # sink: analyzer.py, takes the logs of the firewalls; sums: of the map of rule numbers we have of each
         self.rollout = None                                      # rollout.py puts itself here
+        self.asks = None                                         # asks.py: what the pages of S.A.R.A.H. ask them
         self.sarahs = None                                       # sarahs.py: S.A.R.A.H. set up here for them
         self.backups = None                                      # backups.py too
         self.cert = own_cert(self.dir)
@@ -384,6 +385,14 @@ class Fleet:
                 return 410, {'error': 'gone'}
         return (200, self.sarahs.ask(str(d['id']), d, free)) if self.sarahs else (404, {'error': 'unknown'})
 
+    def question(self, d, free=lambda: None):
+        """the open call for what the pages of S.A.R.A.H. ask this firewall (asks.py)"""
+        with self.lock:
+            f = self._who(d) if isinstance(d, dict) else None
+            if not f or f['state'] != 'active':
+                return 410, {'error': 'gone'}
+        return self.asks.call(str(d['id']), d, free) if self.asks else (404, {'error': 'unknown'})
+
     def _backup(self, d):
         """a piece of an encrypted configuration, to or from the firewall it belongs to (backups.py)"""
         with self.lock:
@@ -453,6 +462,8 @@ class Fleet:
             self.rollout.gone(fid, area)
         if self.sarahs:
             self.sarahs.gone(fid)
+        if self.asks:
+            self.asks.gone(fid)
 
     def _who(self, d):
         """key = the hash the firewall sent when it was coupled is made from its key; here the hash of that hash is stored"""
@@ -480,7 +491,7 @@ class Fleet:
                 more['logs'] = logs
             if self.clock() - self.saved > 300:                  # a restart shows the last known state; the disk is not written every minute
                 self.save()
-            return 200, {'state': 'active', 'name': f['name'], 'line': True, **more}
+            return 200, {'state': 'active', 'name': f['name'], 'line': True, **({'ask': True} if self.asks else {}), **more}
 
     def _bye(self, d):
         with self.lock:
@@ -543,7 +554,7 @@ class Hub:
                     d = json.loads(self.rfile.read(n))
                 except (ValueError, OSError, RecursionError):
                     return self.answer(400, {'error': 'invalid'})
-                self.answer(*(fleet.wait(d, here.free) if self.path == '/wait' else fleet.ask(d, here.free) if self.path == '/ai' else fleet.call(self.path, d)))
+                self.answer(*(fleet.wait(d, here.free) if self.path == '/wait' else fleet.ask(d, here.free) if self.path == '/ai' else fleet.question(d, here.free) if self.path == '/ask' else fleet.call(self.path, d)))
 
             def answer(self, status, d):
                 b = json.dumps(d).encode()

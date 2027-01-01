@@ -396,3 +396,23 @@ small, .small { font-size: 14px } #nav .s b, .hud small { font-size: 14px }
   [data-page=a_tunnel] #main .card > .tools .btn { flex: 1 1 auto; padding-inline: 10px; text-align: center } [data-page=a_tunnel] #main .card > .tools:has(> .btn:nth-child(3)):not(:has(> p)) { gap: 6px; flex-wrap: nowrap } [data-page=a_tunnel] #main .card > .tools:has(> .btn:nth-child(3)):not(:has(> p)) .btn { padding-inline: 6px; white-space: nowrap } [data-page=a_tunnel] #main .card > .tools > p { flex: 1 0 100% }
   [data-page=a_tunnel] #main .rr .tools { flex-wrap: nowrap } [data-page=a_tunnel] #main .rr .tools .btn { flex: none; padding-inline: 12px }
 }
+#which { width: auto; max-width: min(100%, 320px); min-height: 40px; margin-top: 8px; padding: 6px 10px }
+[data-look=signal] #htop:has(#which:not([hidden])) { height: 200px }
+@media (max-width: 899px) { .deck #htop:has(#which:not([hidden])) { height: 182px } [data-look=signal] #htop:has(#which:not([hidden])) { height: 204px } }
+/* the cases of S.A.R.A.H. (zentrale-faelle.js) */
+[data-page=sarah] #main .more h3 { margin: 16px 0 2px; font-size: 15px } [data-page=sarah] #main .more p { margin: 0; max-width: 84ch } [data-page=sarah] #main .more .kv { max-width: 760px }
+[data-page=sarah] #main :is(.pb, .card) > :is(p, .fld, .more, .err) + .tools { margin-top: 12px } [data-page=sarah] #main .pb > .small + p { margin-top: 6px }
+/* the choice of the firewall stands on a line of its own, so the name of the page keeps its width */
+#which:not([hidden]) { display: block } [data-look=signal] #title { width: fit-content }
+/* a case: what she thinks stands as label and text beside each other, a row ends with its buttons */
+[data-page=sarah] #main .card.wide { padding-inline: 20px } [data-page=sarah] #main .card.set.wide > .lh h2 { font-size: 20px !important } [data-look=signal][data-page=sarah] #main .card.set.wide > .lh h2 { font-size: 25px !important }
+[data-page=sarah] #main .more h3 { margin: 12px 0 2px; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1.4; letter-spacing: 0; color: var(--i2) } [data-page=sarah] #main .more { margin-top: 4px }
+[data-page=sarah] #main .more .kv { display: block; padding: 0 0 8px; border: 0 } [data-page=sarah] #main .more .kv > :is(span, b) { display: block; max-width: none; text-align: left; font-weight: 400; color: var(--ink) } [data-page=sarah] #main .more .kv > b { font-size: 14px; color: var(--i2); overflow-wrap: anywhere }
+[data-page=sarah] #main .pb:has(> .tools > [data-a^=fa]) { padding: 14px 0 } [data-page=sarah] #main h3 + .pb { border-top: 0 } [data-page=sarah] #main .pb + .tools:has([data-a=faoff]) { margin-top: 0; padding-top: 14px; border-top: 1px solid var(--line) }
+@media (min-width: 900px) {
+  [data-page=sarah] #main .more { display: grid; grid-template-columns: 200px minmax(0, 84ch); gap: 8px 24px; margin-top: 12px } [data-page=sarah] #main .more > * { grid-column: 2; margin: 0 } [data-page=sarah] #main .more > h3 { grid-column: 1; margin: 0 }
+  [data-page=sarah] #main .pb:not(:has(> .more)):has(> .tools > [data-a^=fa]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 24px; align-items: center } [data-page=sarah] #main .pb:not(:has(> .more)):has(> .tools > [data-a^=fa]) > * { grid-column: 1 / -1 }
+  [data-page=sarah] #main .pb:not(:has(> .more)) > p:has(+ .tools > [data-a^=fa]) { grid-column: 1 } [data-page=sarah] #main .pb:not(:has(> .more)) > p + .tools:has(> [data-a^=fa]) { grid-column: 2; margin: 6px 0 0 }
+  [data-page=sarah] #main .set > .fld:has(> #fa-about) { max-width: 300px } [data-page=sarah] #main .set > .fld:has(> #fa-q) { max-width: 480px }
+}
+@media (max-width: 899px) { [data-page=sarah] #main .fld + .pb { margin-top: 12px } [data-page=sarah] #main .tools:has(> [data-a^=fa]) > .btn.sm:only-child { flex: 0 0 auto; padding-inline: 16px } }

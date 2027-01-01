@@ -125,6 +125,17 @@ class Store:
     def set_seen(self, s):
         self._update(lambda d: d.__setitem__('seen', s))
 
+    def seen_of(self, fid):
+        """the same for one of the connected firewalls (asks.py)"""
+        return (self._load().get('seen_fw') or {}).get(fid) or {}
+
+    def set_seen_of(self, fid, s):
+        def f(d):
+            d.setdefault('seen_fw', {}).pop(fid, None)
+            if s is not None:
+                d['seen_fw'][fid] = s
+        self._update(f)
+
     # ---------------------------------------------------------------- secrets that are made once
     def secret_key(self):
         p = os.path.join(self.dir, 'secret.key')

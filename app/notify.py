@@ -213,11 +213,14 @@ class Pusher:
         raw = self.vapid.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
 
-    def send(self, n):
+    def send(self, n, who=lambda uid: True):
+        """who(user id): may this one see it?"""
         from pywebpush import webpush, WebPushException
         payload = json.dumps({'title': n['title'], 'body': n['body'], 'tag': n['tag'], 'kind': n['kind'], 'level': n['level'], 'tab': n['tab'], 't': int(time.time())}, ensure_ascii=False)
         res = {'sent': 0, 'removed': 0, 'errors': [], 'ntfy': None}
         for s in self.store.subs():
+            if not who(s.get('uid', 'owner')):
+                continue
             try:
                 webpush(subscription_info=s['sub'], data=payload, vapid_private_key=self.vapid, vapid_claims={'sub': self.subject}, ttl=43200, timeout=10,
                         headers={'Urgency': 'high' if n['level'] == 'alert' else 'normal'})

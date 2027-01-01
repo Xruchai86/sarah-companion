@@ -15,24 +15,27 @@ Die Web-App zu S.A.R.A.H., der KI in deiner OPNsense (Plugin os-scdeck). Für Ha
 - **Meldungen**: nach einem Scan, der nicht ruhig ist; bei einem Vorfall; wenn sie selbst gehandelt hat; wenn etwas auf dich wartet; wenn die Firewall nicht erreichbar ist. **Ein ruhiger Scan meldet sich nie.** Mit Ruhezeiten.
 
 ```
-Handy / Desktop  ──https──►  SC Manager (Docker)  ──https + API-Schlüssel──►  OPNsense (Plugin os-scdeck)
- nur die Oberfläche           hält den Schlüssel,                              S.A.R.A.H.
- und dein Passwort            prüft das Zertifikat, schickt Push
+Handy / Desktop  ──https──►  SC Manager (Docker)  ◄──eigene Verbindung, Port 6515──  OPNsense (Plugin os-scdeck)
+ nur die Oberfläche           prüft Login und Freigabe,                                S.A.R.A.H., jede Firewall
+ und dein Passwort            schickt Push                                             meldet sich selbst
 ```
 
-Der Container hält den Schlüssel und spricht mit der Firewall. **Dein Handy sieht den Schlüssel nie.** Push kommt vom Container, jede Minute geprüft.
+**In OPNsense ist nichts vorzubereiten.** Kein Benutzer, kein Recht, kein API-Schlüssel (ab 1.19.0, Plugin ab 2.4.0). Die Firewall meldet sich selbst beim SC Manager.
 
-## 1. In OPNsense: Benutzer und Schlüssel
+## 1. Firewall verbinden
 
-Plugin **os-scdeck ab 0.31** (ab 0.25 geht fast alles; „Untersuchen“ braucht 0.25; **Gerätenamen** wie „kamera-hof (192.168.1.90)“ statt nur der Adresse gibt es ab 0.31).
+1. SC Manager installieren (Abschnitt 2) und mit `UI_PASSWORD` anmelden.
+2. Unter *Firewalls › Firewall hinzufügen* einen Code erzeugen.
+3. In OPNsense unter *SC Deck › System › SC Manager* den Code eingeben und die Zahl auf beiden Seiten vergleichen.
+4. Dort wählen, was der SC Manager darf: **Vollständig verwaltet** oder je Bereich. Ohne diese Zustimmung sieht er nur, dass die Firewall lebt.
 
-1. *System › Zugang › Benutzer* → neuer Benutzer, z. B. `sarah-app`. Kein Passwort-Login nötig.
-2. Recht **„DECK: S.A.R.A.H. (Apps)“** zuweisen. Das erlaubt nur `api/scdeck/stats/sarah*`, sonst nichts.
-3. Beim Benutzer *API-Schlüssel* erzeugen. Die heruntergeladene Datei enthält `key=` und `secret=`.
+| Seite | Bereich auf der Firewall |
+|---|---|
+| Kern, Vorfälle, Anwendungen ansehen | Logs und Auswertungen |
+| Schutz ansehen | Schutzprofile |
+| Aktionen | der passende Bereich mit voller Freigabe, dazu dein Freigabe-Passwort |
 
-> Dieser Schlüssel kann an der S.A.R.A.H.-Schnittstelle technisch auch Einstellungen ändern. SC Manager sendet das **nie** (die App kennt nur eine feste Liste von Befehlen), aber behandle den Schlüssel wie ein Passwort.
-
-Die Firewall muss vom Docker-Host aus auf die Web-Oberfläche (meist Port 443) erreichbar sein.
+**Bestehende Einrichtung mit Benutzer und Schlüssel:** `OPNSENSE_URL`, `OPNSENSE_KEY` und `OPNSENSE_SECRET` gelten weiter, es ändert sich nichts. Willst du umsteigen, verbinde die Firewall, lass danach die drei Felder leer und lösche in OPNsense den Benutzer selbst. SC Manager fasst ihn nie an. Das Recht dafür heißt „DECK: S.A.R.A.H. (Apps)“.
 
 ## 2. Installieren: GitHub baut, Unraid zieht
 
@@ -45,7 +48,7 @@ Wie bei deinen anderen Apps: Du schiebst den Code mit GitHub Desktop nach GitHub
 3. GitHub Desktop: *Commit to main* → *Publish repository* (später: *Push origin*).
 4. Auf github.com im Repository den Reiter **Actions** öffnen: Der Lauf „docker“ baut das Image (ca. 3 bis 5 Minuten). **Grün = fertig.** Rot: auf den Lauf klicken, der rote Schritt zeigt die Fehlermeldung.
 5. Das Paket **öffentlich** stellen (sonst kann Unraid es nicht laden): github.com/xruchai86 › *Packages* › `sarah-companion` › *Package settings* › *Change visibility* › *Public*.
-6. Unraid: `https://github.com/xruchai86/sarah-companion` dort als Vorlagen-Quelle eintragen, wo du es auch bei deinen anderen Apps getan hast. Alternativ die Datei `sarah-companion.xml` nach `/boot/config/plugins/dockerMan/templates-user/` kopieren. Dann *Docker › Container hinzufügen › sarah-companion*, Felder ausfüllen (Adresse, Schlüssel, Geheimnis, Passwort), *Apply*.
+6. Unraid: `https://github.com/xruchai86/sarah-companion` dort als Vorlagen-Quelle eintragen, wo du es auch bei deinen anderen Apps getan hast. Alternativ die Datei `sarah-companion.xml` nach `/boot/config/plugins/dockerMan/templates-user/` kopieren. Dann *Docker › Container hinzufügen › sarah-companion*, Passwort eintragen, *Apply*.
 
 **Danach:** Jeder Push auf `main` baut ein neues Image (`latest`). In Unraid reicht *Aktualisieren*. Mit einem Tag wie `v1.0.2` (GitHub Desktop: *History › Rechtsklick › Create Tag*) gibt es zusätzlich ein Image mit dieser Versionsnummer.
 
@@ -63,7 +66,7 @@ Die Tests laufen vor jedem Bau; ein Fehler darin stoppt die Veröffentlichung, e
 
 **Ohne GitHub (lokal, z. B. Docker Compose):** `docker-compose.yml` zieht dasselbe Image. Zum lokalen Bauen die Zeile `# build: .` statt `image:` einschalten und `docker compose up -d --build`.
 
-Beim **ersten Kontakt** merkt sich der Container den SHA-256-Fingerabdruck des Zertifikats der Firewall (selbst signiert ist in Ordnung). Ändert sich das Zertifikat später, sendet er **nichts mehr**, bis du unter *Mehr › Verbindung* mit deinem Passwort bestätigst. Hast du ein Zertifikat einer echten Zertifizierungsstelle: `OPNSENSE_VERIFY=system`.
+**Nur mit `OPNSENSE_URL`:** Beim ersten Kontakt merkt sich der Container den SHA-256-Fingerabdruck des Zertifikats der Firewall (selbst signiert ist in Ordnung). Ändert sich das Zertifikat später, sendet er **nichts mehr**, bis du unter *Mehr › Verbindung* mit deinem Passwort bestätigst. Hast du ein Zertifikat einer echten Zertifizierungsstelle: `OPNSENSE_VERIFY=system`.
 
 ### Aktualisieren
 
@@ -405,13 +408,26 @@ Unter **Ersatz** wählst du ein zweites Modell. Für Firewalls auf „über den 
 - Zum Handeln braucht sie den Zugang, den du auf der Firewall einrichtest. Er verlässt sie nie.
 - Ist der SC Manager weg, fällt die Analyse aus. Regeln, Wächter und laufende Schutzaktionen arbeiten weiter.
 
+### Fälle von S.A.R.A.H. (ab 1.20.0)
+
+Ab Werk aus. **System › S.A.R.A.H. › Fälle** (nur Inhaber). Der SC Manager sieht alle zehn Minuten in die Protokolle, die er ohnehin hat, und fasst zusammen, was zum selben Gerät gehört.
+
+- **Was ein Fall wird:** Alarme von Suricata, Virenfunde und Geräte, die auf sehr viele gesperrte Ziele oder Ports laufen. Nicht jede Verbindung. Der Wert eines Falls kommt aus festen Regeln, nicht vom Modell.
+- **Welche Firewalls:** nur solche, die S.A.R.A.H. „über den SC Manager“ gewählt haben und ihre Protokolle hierher schicken. Beides wird auf der Firewall entschieden.
+- **Modell:** das unter System › KI. Firewalls gehen vor, höchstens zwölf eigene Fragen in der Stunde. Adressen werden so verschleiert, wie es bei S.A.R.A.H. eingestellt ist.
+- **Meldungen:** nur für eigene Firewalls, eine je Gerät und Tag, nicht wenn dort schon ein Vorfall offen ist. Es gelten der Schalter für Vorfälle und die Ruhezeit.
+- **Öffentliche Listen:** eigener Schalter, ab Werk aus. Geladen werden ganze Dateien von `raw.githubusercontent.com` (KEV, ATT&CK), `epss.empiricalsecurity.com` und, nur einzeln eingeschaltet, `nvd.nist.gov`. Aus deinem Netz steht nichts in der Anfrage.
+- **Aufbewahrung:** 30 Tage in `/data/analyzer/engine.duckdb`. Wird eine Firewall entfernt, sind ihre Fälle und Notizen weg.
+- Sie führt nichts aus. Der Code hat keinen Weg zu einer Firewall.
+
 ## 6. Sicherheit
 
-Weil der Container den Schlüssel hält, ist die Oberfläche das Ziel. Deshalb:
+Über den SC Manager lassen sich Firewalls ändern, deshalb ist seine Oberfläche das Ziel. Darum:
 
 - Passwort (mindestens 8 Zeichen, gehasht, **5 Fehlversuche sperren eine Minute, dann doppelt so lang**). Ohne Passwort startet der Container nicht.
 - Sitzungs-Cookie `HttpOnly`, `SameSite=Strict`, auf https `Secure`; jede Änderung braucht einen Header, den eine fremde Webseite nicht senden kann.
 - **Kein Weiterleiter:** nur die feste Liste (`analyze`, `task`, `tasks`, `inv`, `invnow`, `do`, `dismiss`, `release`, `noaus`), jeweils mit denselben Eingabeprüfungen wie die Firewall.
+- Eine Aktion auf einer verbundenen Firewall ist mit deinem Freigabe-Passwort unterschrieben: nur für diese Firewall, nur einmal und nur zwei Minuten gültig. Die Firewall prüft das selbst. Wer nur die Anmeldung oder die Dateien des Containers hat, kann nichts auslösen.
 - Ein Push-Abo darf nur auf bekannte Push-Dienste zeigen (keine internen Adressen).
 - Zertifikat der Firewall gemerkt; bei Abweichung wird nichts gesendet.
 - Strenge Sicherheitsrichtlinie (CSP, keine fremden Ressourcen, kein Inline-Skript), der Text von Firewall und Sprachmodell wird nie als HTML ausgewertet.

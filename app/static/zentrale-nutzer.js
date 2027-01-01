@@ -11,7 +11,7 @@ window.ZentraleNutzer = Z => {
 
   // ---------------------------------------------------------------- what may be shown
   const me = () => (S.d && S.d.me) || U.me, boss = () => { const m = me(); return !m || m.owner; };
-  const area = a => (S.d && S.d.areas ? S.d.areas[a] || 0 : 3), any = n => areas.some(a => area(a) >= n), fwAny = n => ((S.d && S.d.fw) || []).some(f => f.may >= n), home = () => boss() ? 2 : me().rights.home;
+  const area = a => (S.d && S.d.areas ? S.d.areas[a] || 0 : 3), any = n => areas.some(a => area(a) >= n), fwAny = n => ((S.d && S.d.fw) || []).some(f => f.may >= n), home = () => boss() ? 2 : Math.max(me().rights.home, S.d && S.d.asks ? 1 : 0);      /* asks: connected firewalls that show their state to this user */
   const releases = r => areas.some(a => r[a] >= 3) || Object.values(r.fw).some(v => v >= 3);
   /* pages of the menu: S.A.R.A.H. belongs to one firewall and has a right of its own */
   const PAGE = {cert: boss, ai: boss, sarah: boss, ways: () => boss() || fwAny(2), rules: () => boss() || fwAny(2), objs: () => boss() || fwAny(2), users: boss, log: boss, lists: () => boss() || any(1), roll: () => boss() || any(2), main: () => boss() || fwAny(2), saves: () => boss() || fwAny(1)};

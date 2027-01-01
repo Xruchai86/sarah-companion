@@ -48,8 +48,9 @@ def test_every_variable_of_the_template_is_read_by_the_app_and_the_required_ones
     used |= set(re.findall(r"env\.get\('([A-Z_]+)'", read('app', 'analyzer.py')))
     used |= set(re.findall(r'environ\.get\("([A-Z_]+)"', read('app', 'tls.py')))
     assert set(variables) <= used, 'the template offers a setting the app ignores: %s' % (set(variables) - used)
-    for need in ('OPNSENSE_URL', 'OPNSENSE_KEY', 'OPNSENSE_SECRET', 'UI_PASSWORD'):
-        assert variables[need].get('Required') == 'true', need
+    assert variables['UI_PASSWORD'].get('Required') == 'true'
+    for old in ('OPNSENSE_URL', 'OPNSENSE_KEY', 'OPNSENSE_SECRET'):      # only for installations that have them
+        assert variables[old].get('Required') == 'false' and not variables[old].get('Default') and not variables[old].text, old
     for secret in ('OPNSENSE_KEY', 'OPNSENSE_SECRET', 'UI_PASSWORD'):
         assert variables[secret].get('Mask') == 'true', secret + ' must not be shown in clear text'
 

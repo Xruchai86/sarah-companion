@@ -26,7 +26,9 @@ from .ai import Ai, AiError
 from .analyzer import Analyzer
 from .logs import Logs, BadQuery
 from .runner import Runner
+from .asks import RE_FW, Asks, Far, Watch
 from .backups import Backups
+from .cases import CaseError, Cases
 from .fleet import Fleet, FleetError, Hub
 from .areas import Areas
 from .edits import Edits
@@ -95,9 +97,13 @@ def create_app(env=None, start_poller=True):
     pw = env.get('UI_PASSWORD', '')
     if len(pw) < 8:
         raise RuntimeError('UI_PASSWORD fehlt oder ist kürzer als 8 Zeichen.')
-    for k in ('OPNSENSE_URL', 'OPNSENSE_KEY', 'OPNSENSE_SECRET'):
+    # the direct way to one firewall with an API key of OPNsense: only for an installation that has it. Without it every firewall is reached over its own connection
+    direct = bool(env.get('OPNSENSE_KEY') or env.get('OPNSENSE_SECRET'))
+    for k in ('OPNSENSE_URL', 'OPNSENSE_KEY', 'OPNSENSE_SECRET') if direct else ():
         if not env.get(k):
             raise RuntimeError('%s fehlt.' % k)
+    if not direct and env.get('HUB_PORT') == '0':
+        raise RuntimeError('HUB_PORT=0 schaltet die Verbindung der Firewalls ab. Ohne sie gibt es hier nichts zu verwalten.')
     app = Flask(__name__, static_folder=None)
     app.session_interface = Sessions()
     store = Store(env.get('DATA_DIR', '/data'))
@@ -106,15 +112,15 @@ def create_app(env=None, start_poller=True):
     if env.get('TRUST_PROXY') == '1':
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-    opn = Opn(env['OPNSENSE_URL'], env['OPNSENSE_KEY'], env['OPNSENSE_SECRET'], store, verify=env.get('OPNSENSE_VERIFY', 'pin'))
+    opn = Opn(env['OPNSENSE_URL'], env['OPNSENSE_KEY'], env['OPNSENSE_SECRET'], store, verify=env.get('OPNSENSE_VERIFY', 'pin')) if direct else None
     pusher = Pusher(store, store.dir, env.get('VAPID_SUBJECT', 'mailto:sarah@localhost.localdomain'), env.get('NTFY_URL', ''), env.get('NTFY_TOPIC', ''), env.get('NTFY_TOKEN', ''))
     poller = Poller(opn, store, pusher, interval=max(15, int(env.get('POLL_SECONDS', '60') or 60)))
     users = Users(store.dir, pw, reset=env.get('UI_RESET_2FA') == '1')
     throttle, code_throttle = Throttle(), Throttle()
     allow_any_push = env.get('PUSH_ALLOW_ANY') == '1'                 # tests only
-    analyzer = Analyzer(store.dir, env, default_allow=opn.host) if env.get('ANALYZER_PORT', '6514') != '0' else None
+    analyzer = Analyzer(store.dir, env, default_allow=opn.host if opn else '') if env.get('ANALYZER_PORT', '6514') != '0' else None
     logs = Logs(analyzer) if analyzer else None
-    runner = Runner() if env.get('SARAH_RUNNER', '1') != '0' else None
+    runner = Runner() if opn and env.get('SARAH_RUNNER', '1') != '0' else None
     hub_port = int(env.get('HUB_PORT', '6515') or 0)                   # the central: firewalls report here (fleet.py), 0 = off
     fleet = Fleet(store.dir) if hub_port else None
     backups = Backups(fleet) if fleet else None                        # their encrypted configurations (backups.py)
@@ -132,16 +138,27 @@ def create_app(env=None, start_poller=True):
     cert = Cert(store.dir, TLS, lambda title, text: pusher.send(note('cert', 'alert', title, text, tab='cert')))      # HTTPS for this app from Let's Encrypt
     if fleet:
         fleet.sink = analyzer                                          # their logs come over the same connection
+    asks = Asks(rollout) if rollout else None                          # what the pages of S.A.R.A.H. ask a firewall, without a user and a key of it (asks.py)
+
+    def sees(uid, fid):
+        u, f = users.view(uid), fleet.d.get(fid) or {}
+        return bool(u and not u['setup'] and level(u, area=f.get('area'), fid=fid) >= LOOK)
+    twin = lambda: analyzer.home if opn and analyzer else None          # noqa: E731 - the firewall of the direct way, when it is connected here as well
+    watch = Watch(asks, store, pusher, sees, twin, poller.interval) if asks else None
+    if watch:
+        asks.left = watch.gone
+    cases = Cases(store.dir, analyzer, sarahs, watch, pusher, store, sees) if sarahs and analyzer else None      # events become cases, off until the owner turns it on (cases.py)
+    old_lines = bool(not opn and analyzer and analyzer.sources().get(''))      # logs from the time of the direct way
     release_throttle = Throttle()
     rulemap = {'t': 0, 'v': {}}
-    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner, 'fleet': fleet, 'rollout': rollout, 'edits': edits, 'areas': areas, 'mains': mains, 'ways': ways, 'ai': ai, 'sarahs': sarahs, 'users': users, 'code_throttle': code_throttle, 'cert': cert}
+    app.extensions['sarah'] = {'opn': opn, 'store': store, 'pusher': pusher, 'poller': poller, 'throttle': throttle, 'analyzer': analyzer, 'logs': logs, 'runner': runner, 'fleet': fleet, 'rollout': rollout, 'edits': edits, 'areas': areas, 'mains': mains, 'ways': ways, 'ai': ai, 'sarahs': sarahs, 'asks': asks, 'watch': watch, 'cases': cases, 'users': users, 'code_throttle': code_throttle, 'cert': cert}
 
     def err(msg, code=400, **kw):
         return jsonify(dict(error=msg, **kw)), code
 
-    def guard(write=True, home=0, owner=False, setup=False):
+    def guard(write=True, home=0, owner=False, setup=False, at=0):
         """None when allowed, else the error answer. home: what the firewall of S.A.R.A.H. needs (1 look, 2 act); owner: nobody else; setup: also
-        while a new user has not finished (password, second factor)"""
+        while a new user has not finished (password, second factor); at: the same as home, for the firewall this request is about (pick)"""
         g.user = users.session(session)
         if not g.user:
             return err('Bitte anmelden.', 401, kind='login')
@@ -152,7 +169,34 @@ def create_app(env=None, start_poller=True):
             return err('Richte zuerst deinen Zugang fertig ein.', 403, kind='setup')
         if (owner and not g.user['owner']) or (home and level(g.user, home=True) < home):
             return denied()
+        if at:
+            g.fw = pick()
+            if (level(g.user, home=True) if g.fw == '' else on_fw(g.fw) if g.fw else 0 if opn else LOOK) < (RELEASE if at > LOOK and g.fw else at):
+                return denied()
         return None
+
+    def choices():
+        """the firewalls S.A.R.A.H.'s pages can show this user: '' = the one of the direct way, then the connected ones that allow it, the own ones first"""
+        out = [('', opn.host)] if opn and level(g.user, home=True) >= LOOK else []
+        L = [(i, f) for i, f in (fleet.d.items() if asks else ()) if on_fw(i) >= LOOK and i != twin() and (asks.why(i) or ('', 'offline'))[1] == 'offline']
+        return out + [(i, f['name']) for i, f in sorted(L, key=lambda x: (AREAS.index(x[1]['area']), x[1]['name'].lower()))]
+
+    def pick():
+        """the firewall the page names (X-Fw), else the first one; None = there is none yet"""
+        want = request.headers.get('X-Fw', '')
+        if RE_FW.fullmatch(want) and fleet and want in fleet.d and want != twin():
+            return want
+        if opn and level(g.user, home=True) >= LOOK:
+            return ''
+        return next((i for i, _n in choices()), None)
+
+    def there(by=None):
+        """(the way to it, its last state) of the firewall of this request"""
+        if g.fw == '':
+            return opn, poller
+        if g.fw is None:
+            raise OpnError('Noch ist keine Firewall verbunden, die das dem SC Manager zeigt.', 'none')
+        return Far(asks, g.fw, by), watch.of(g.fw)
 
     def denied():
         return err('Dafür hast du kein Recht. Das gibt dir der Inhaber.', 403, kind='right')
@@ -177,15 +221,29 @@ def create_app(env=None, start_poller=True):
 
     def fw(cmd, value='', key=None):
         """one command to the firewall; a failure becomes a clear answer for the app (our own input check: 400, anything on the way: 502)"""
+        secret = str(body().get('release') or '')[:500] if request.method == 'POST' and g.fw else ''      # a connected firewall takes an action only signed (asks.py)
+        who = 'release:' + g.user['id']
+        wait = release_throttle.check(who) if secret else 0
+        if wait:
+            return err('Zu viele Versuche. Bitte in %d Sekunden erneut versuchen.' % wait, 429, wait=wait)
         try:
-            r = opn.command(cmd, value, key) if key is not None else opn.command(cmd, value)
+            way, last = there((secret, me_key(), request.remote_addr or ''))
+            r = way.command(cmd, value, key) if key is not None else way.command(cmd, value)
+        except WrongPassword as e:
+            release_throttle.fail(who)
+            note_('S.A.R.A.H.: ' + COMMANDS.get(cmd, cmd), 'falsches Freigabe-Passwort', bad=True)
+            return err(str(e), 400, kind='release')
+        except RollError as e:
+            return err(str(e))
         except OpnError as e:
-            return err(str(e), 400 if e.kind == 'input' else 502, kind=e.kind)
+            return err(str(e), 400 if e.kind in ('input', 'release') else 502, kind=e.kind)
+        if secret:
+            release_throttle.ok(who)
         if isinstance(r, dict) and r.get('error'):
             return err(str(r['error'])[:300], 400, kind='firewall')
-        poller.st_t = 0                                           # the next look at the state asks the firewall again
+        last.st_t = 0                                           # the next look at the state asks the firewall again
         if request.method == 'POST':
-            note_('S.A.R.A.H.: ' + COMMANDS.get(cmd, cmd), value if cmd not in ('inote',) else str(value).split('|')[0])
+            note_('S.A.R.A.H.: ' + COMMANDS.get(cmd, cmd) + (', ' + way.host if g.fw else ''), value if cmd not in ('inote',) else str(value).split('|')[0])
         return jsonify({'ok': True, 'result': r})
 
     # ------------------------------------------------------------ headers on everything
@@ -376,11 +434,16 @@ def create_app(env=None, start_poller=True):
     # ------------------------------------------------------------ state for the app
     @app.get('/api/state')
     def state():
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         if no:
             return no
         stale = False
         err_msg = kind = None
+        here = {'fw': g.fw or '', 'fws': [{'id': i, 'name': n} for i, n in choices()], 'now': int(time.time()), 'push': {'key': pusher.public_key(), 'devices': len(store.subs()), 'ntfy': bool(pusher.ntfy)},
+                'prefs': store.prefs(), 'version': VERSION, 'tls': TLS.public()}
+        if g.fw is None:
+            return jsonify(dict(here, none=True, status=None, inv=None, stale=False, health={}, pin=None, verify='line', host='', runner=None))
+        opn, poller = there()
         if time.time() - getattr(poller, 'st_t', 0) > 3:
             try:
                 st = opn.status()
@@ -395,15 +458,14 @@ def create_app(env=None, start_poller=True):
                 stale, err_msg, kind = True, str(e), e.kind
                 with poller.lock:
                     poller.health.update(ok=False, error=err_msg, kind=kind, t=int(time.time()))
-        pin = store.get_pin()
-        return jsonify({'status': poller.st, 'inv': poller.inv, 'stale': stale or poller.st is None, 'error': err_msg, 'kind': kind, 'now': int(time.time()),
-                        'health': poller.health, 'pin': ({'fp': fmt_fp(pin['fp']), 'since': pin['since']} if pin else None), 'verify': opn.verify,
-                        'push': {'key': pusher.public_key(), 'devices': len(store.subs()), 'ntfy': bool(pusher.ntfy)}, 'prefs': store.prefs(), 'version': VERSION,
-                        'host': opn.host, 'tls': TLS.public(), 'runner': runner.c if runner else None})
+        pin = store.get_pin() if not g.fw else None
+        return jsonify(dict(here, status=poller.st, inv=poller.inv, stale=stale or poller.st is None, error=err_msg, kind=kind, now=int(time.time()),
+                            health=poller.health, pin={'fp': fmt_fp(pin['fp']), 'since': pin['since']} if pin else None, verify=opn.verify,
+                            host=opn.host, runner=runner.c if runner and not g.fw else None))
 
     # ------------------------------------------------------------ commands (fixed list)
     def simple(cmd, field=None):
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         return fw(cmd, str(body().get(field, '')) if field else '')
@@ -418,12 +480,12 @@ def create_app(env=None, start_poller=True):
 
     @app.get('/api/tasks')
     def tasks():
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         return no or fw('tasks')
 
     @app.get('/api/inv')
     def inv():
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         return no or fw('inv')
 
     @app.post('/api/inv/now')
@@ -445,11 +507,11 @@ def create_app(env=None, start_poller=True):
     # ------------------------------------------------------------ protection (DECK › Schutzprofile): view and previews read only; applying is
     # /api/do with prf:/sup: and /api/release - the firewall checks everything again (sarahact.py), the app decides nothing itself
     def protect_call(**kw):
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         if no:
             return no
         try:
-            r = opn.protect(**kw)
+            r = there()[0].protect(**kw)
         except OpnError as e:
             return err(str(e), 400 if e.kind == 'input' else 502, kind=e.kind)
         if r.get('error') and not r.get('zones'):
@@ -470,7 +532,7 @@ def create_app(env=None, start_poller=True):
 
     @app.post('/api/protect/set')
     def protect_set():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         b = body()
@@ -479,12 +541,12 @@ def create_app(env=None, start_poller=True):
     # ------------------------------------------------------------ incidents (same work on them as on the DECK page)
     @app.get('/api/incidents')
     def incidents():
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         return no or fw('incidents')
 
     @app.post('/api/incident/case')
     def incident_case():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         b = body()
@@ -492,7 +554,7 @@ def create_app(env=None, start_poller=True):
 
     @app.post('/api/incident/note')
     def incident_note():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         b = body()
@@ -504,7 +566,7 @@ def create_app(env=None, start_poller=True):
 
     @app.post('/api/incident/normal')
     def incident_normal():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         b = body()
@@ -512,7 +574,7 @@ def create_app(env=None, start_poller=True):
 
     @app.post('/api/incident/handover')
     def incident_handover():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         return fw('ihand', str(body().get('ip', '')))
@@ -530,7 +592,7 @@ def create_app(env=None, start_poller=True):
         """the firewalls whose logs this user may see: {id: name}. 'home': S.A.R.A.H.'s own one as long as we do not know it among the others"""
         home = analyzer.home if analyzer and fleet and analyzer.home in fleet.d else None
         out = {i: f['name'] for i, f in (fleet.d.items() if fleet else ()) if on_fw(i) >= LOOK or i == home and level(g.user, home=True) >= LOOK}
-        if not home and level(g.user, home=True) >= LOOK:
+        if not home and level(g.user, home=True) >= LOOK and (opn or old_lines):
             out['home'] = 'S.A.R.A.H.'
         return out
 
@@ -554,7 +616,7 @@ def create_app(env=None, start_poller=True):
     @app.get('/api/apps')
     def apps():
         """applications per device from the firewall (Zenarmor per device, Suricata mapped through NAT)"""
-        no = guard(False, home=LOOK)
+        no = guard(False, at=LOOK)
         if no:
             return no
         key = request.args.get('device', '')
@@ -575,13 +637,13 @@ def create_app(env=None, start_poller=True):
     @app.get('/api/logs/rules')
     def logs_rules():
         def run(s):
-            if '' in s and time.time() - rulemap['t'] > 60:
+            if opn and '' in s and time.time() - rulemap['t'] > 60:
                 try:
                     rulemap['v'] = (opn.command('rulemap') or {}).get('rules') or {}
                     rulemap['t'] = time.time()
                 except OpnError:
                     pass                                                  # names are a help, not a must
-            own = rulemap['v'] if '' in s else {}
+            own = (rulemap['v'] if opn else analyzer.names.get(analyzer.home, {})) if '' in s else {}
             return jsonify(dict(own, fw={i or analyzer.home or 'home': own if not i else analyzer.names.get(i, {}) for i in s}))      # flat: the page before 2.3
         return logs_call(run)
 
@@ -609,7 +671,7 @@ def create_app(env=None, start_poller=True):
 
     @app.post('/api/noaus')
     def noaus():
-        no = guard(True, home=2)
+        no = guard(True, at=2)
         if no:
             return no
         if body().get('confirm') is not True:
@@ -622,7 +684,7 @@ def create_app(env=None, start_poller=True):
         see = [f for f in fleet.public() if on_fw(f['id']) >= LOOK]
         ids = {f['id'] for f in see}
         return jsonify({'now': int(time.time()), 'port': hub_port, 'version': VERSION, 'fw': [dict(f, via=f['via'] if f.get('via') in ids else None, may=on_fw(f['id'])) for f in see], 'me': me_(g.user)['user'],
-                        'areas': {a: on_area(a) for a in AREAS}, **more})
+                        'areas': {a: on_area(a) for a in AREAS}, 'asks': len(choices()), **more})
 
     @app.get('/api/fleet')
     def fleet_list():
@@ -964,6 +1026,32 @@ def create_app(env=None, start_poller=True):
         r = released(fn, secret, words, detail)
         return r if isinstance(r, tuple) else jsonify(sarahs.public())
 
+    # ------------------------------------------------------------ cases of S.A.R.A.H. (cases.py), for the owner like her settings
+    @app.get('/api/cases')
+    def cases_get():
+        no = guard(False, owner=True)
+        return no or jsonify(cases.public() if cases else {'none': True})
+
+    @app.post('/api/cases/<what>')
+    def cases_do(what):
+        no = guard(True, owner=True)
+        if no:
+            return no
+        if not cases:
+            return err('Dafür müssen die Protokolle der Firewalls hier ankommen (ANALYZER_PORT=0 schaltet das ab).', 404)
+        b, state = body(), lambda x: 'an' if x is True else 'aus'
+        try:
+            if what == 'search':
+                return jsonify({'found': cases.search(b.get('q'))})
+            cases.do(what, b)
+        except CaseError as e:
+            return err(str(e))
+        words = {'on': 'S.A.R.A.H.: Fälle ' + state(b.get('on')), 'online': 'S.A.R.A.H.: öffentliche Quellen ' + state(b.get('on')), 'source': 'S.A.R.A.H.: Quelle ' + state(b.get('on')),
+                 'back': 'S.A.R.A.H.: Quelle auf den Stand davor', 'decide': 'S.A.R.A.H.: Fall bewertet', 'note': 'S.A.R.A.H.: Notiz gespeichert', 'unnote': 'S.A.R.A.H.: Notiz gelöscht'}.get(what)
+        if words:
+            note_(words, str(b.get('source') or '')[:20] or (fleet.d.get(str(b.get('fw') or '')) or {}).get('name', ''))
+        return jsonify(cases.public())
+
     # ------------------------------------------------------------ settings, push, certificate
     @app.get('/api/prefs')
     def prefs_get():
@@ -1045,6 +1133,8 @@ def create_app(env=None, start_poller=True):
         no = guard(True, owner=True)
         if no:
             return no
+        if not opn:
+            return err('Hier gibt es kein Zertifikat zu bestätigen.', 404)
         _r, no = with_password(lambda: None)
         if no:
             return no
@@ -1081,15 +1171,24 @@ def create_app(env=None, start_poller=True):
         return r
 
     if start_poller:
-        poller.start()
+        if opn:
+            poller.start()
         cert.start_clock()
         if fleet:
             sarahs.start()
+            watch.start()
             app.extensions['sarah']['hub'] = Hub(fleet, hub_port).start()
         if analyzer:
-            analyzer.k2source = lambda: opn.command('rulemap')           # os-scdeck 1.89.7: core 2 lines get their policy (k2_relabel)
+            if opn:
+                analyzer.k2source = lambda: opn.command('rulemap')       # os-scdeck 1.89.7: core 2 lines get their policy (k2_relabel)
+            if asks:
+                analyzer.feeds_for = lambda site: bool((i := site or analyzer.home) and not (opn and not site) and asks.why(i, 'feed') is None)
+                threading.Thread(target=analyzer.feed_all, args=(lambda site: Far(asks, site or analyzer.home), threading.Event()), daemon=True, name='feeds').start()
             analyzer.start()
-            threading.Thread(target=analyzer.feeder.run, args=(opn, analyzer, threading.Event()), daemon=True, name='feeder').start()
+            if cases:
+                cases.start()
+            if opn:
+                threading.Thread(target=analyzer.feeder.run, args=(opn, analyzer, threading.Event()), daemon=True, name='feeder').start()
         if runner:
             threading.Thread(target=runner.run, args=(opn, threading.Event()), daemon=True, name='runner').start()
     return app

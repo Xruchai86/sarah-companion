@@ -64,7 +64,7 @@ def ask_ollama(job):
     base = (m.get('url') or '').rstrip('/')
     if not host_is_private(base):
         raise RuntimeError('Der lokale Anbieter muss eine private Adresse haben (geprüft: %s)' % base)
-    body = {'model': m['model'], 'stream': False, 'format': 'json', 'options': {'temperature': m.get('temperature', 0.2), 'num_ctx': m.get('num_ctx', 8192), 'num_predict': m.get('num_predict', 900)},
+    body = {'model': m['model'], 'stream': False, 'format': m.get('format') or 'json', 'options': {'temperature': m.get('temperature', 0.2), 'num_ctx': m.get('num_ctx', 8192), 'num_predict': m.get('num_predict', 900)},
             'messages': [{'role': 'system', 'content': job['system']}, {'role': 'user', 'content': job['user']}]}
     if m.get('think') is not None:
         body['think'] = m['think']

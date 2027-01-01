@@ -22,23 +22,34 @@
 
   var HOST = null;        // the manager: { el, login(), toast(t), changed(), fleet() }
   function view() { return HOST.el; }
-  var S = { me: null, data: null, err: null, cached: false, tasks: [], mounted: null, insightTab: "inv", skew: 0, busy: {}, fastUntil: 0, lastT: 0, lastAlert: false, installEvt: null, push: { supported: false }, timer: null };
+  var S = { me: null, data: null, err: null, cached: false, tasks: [], mounted: null, insightTab: "inv", skew: 0, busy: {}, fw: "", fastUntil: 0, lastT: 0, lastAlert: false, installEvt: null, push: { supported: false }, timer: null };
   var UI = (function () { try { return Object.assign({ calm: false, vib: true }, JSON.parse(localStorage.getItem("sarah.ui") || "{}")); } catch (e) { return { calm: false, vib: true }; } })();
   function saveUi() { try { localStorage.setItem("sarah.ui", JSON.stringify(UI)); } catch (e) { /* private mode */ } }
 
   // ---------------------------------------------------------------- api
   function ApiError(msg, kind, status) { this.message = msg; this.kind = kind; this.status = status; }
+  /* a firewall that is connected here takes an action only with the release password: asked for when the server says so, sent once and kept nowhere */
+  function signed(path, body, why) {
+    return new Promise(function (yes, no) {
+      sheet({ title: "Freigeben", html: "<p>" + esc(why) + "</p>", ok: "Freigeben", field: { type: "password", placeholder: "Freigabe-Passwort" },
+        onOk: function (v) { api("POST", path, Object.assign({}, body, { release: v })).then(yes, no); }, onNo: function () { no(new ApiError("Nicht ausgeführt.", "release", 400)); } });
+    });
+  }
   function api(method, path, body) {
-    var opt = { method: method, headers: { "X-Requested-With": "sarah" }, credentials: "same-origin" };
+    var opt = { method: method, headers: { "X-Requested-With": "sarah" }, credentials: "same-origin" }, at = S.fw;
+    if (at) opt.headers["X-Fw"] = at;
     if (method !== "GET") { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body || {}); }
     return fetch(path, opt).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) {
         if (r.status === 401 && j && j.kind === "login") { S.me = false; HOST.login(); throw new ApiError("Bitte anmelden.", "login", 401); }
+        if (at !== S.fw) return new Promise(function () { /* another firewall is shown by now */ });
+        if (j && j.kind === "release" && method === "POST") return signed(path, body, j.error);
         if (!r.ok) throw new ApiError((j && j.error) || "Fehler " + r.status, j && j.kind, r.status);
         return j;
       });
     });
   }
+  var NONE = "Noch zeigt keine Firewall ihre Lage. Verbinde eine unter Firewalls und gib dort den Bereich „Logs und Auswertungen“ frei oder wähle „Vollständig verwaltet“.";
   function nowS() { return Date.now() / 1000 + S.skew; }
   function ago(t) {
     if (!t) return "nie";
@@ -69,7 +80,8 @@
     S.sheet = o;
   }
   function closeSheet() { var l = $("#layer"); if (l) l.innerHTML = ""; S.sheet = null; }
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && S.sheet) closeSheet(); });
+  function dropSheet() { var o = S.sheet; closeSheet(); if (o && o.onNo) o.onNo(); }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && S.sheet) dropSheet(); });
 
   // ---------------------------------------------------------------- views: skeletons are built once, only the slots change (so a text you are typing survives the refresh)
   var SKEL = {
@@ -156,6 +168,7 @@
     slot("#fleet").innerHTML = HOST.fleet(); slot("#week").innerHTML = weekCard(d);
     var banner = [];
     if (S.err) banner.push(['bad', "Keine Verbindung zu SC Manager. " + esc(S.err)]);
+    else if (d && d.none) banner.push(["warn", NONE]);
     else if (d && d.stale) {
       if (d.kind === "pin") banner.push(["bad", "Das Zertifikat der Firewall hat sich geändert. Aus Sicherheitsgründen wird nichts gesendet.<br><button class=\"btn sm\" data-act=\"go\" data-v=\"more\">Prüfen</button>"]);
       else if (d.kind === "auth") banner.push(["bad", esc(d.error)]);
@@ -319,10 +332,11 @@
     var conn = (h.ok === false || d.stale) ? chip("offline", "bad") : chip("verbunden", "ok");
     var want = function (k) { return S.part === k; };
     var html = "";
-    if (want("link")) html += '<div class="card ' + (d.kind === "pin" ? "bad" : "") + '"><h3>Verbindung zur Firewall</h3><div class="row sp"><b class="mono">' + esc(d.host) + "</b>" + conn + "</div>" +
-      (d.error ? '<p class="warnline" style="margin-top:8px">' + esc(d.error) + "</p>" : "") + '<p class="tiny" style="margin-top:8px">Letzter Kontakt ' + esc(ago(h.ok_t)) + " · Prüfung: " + (d.verify === "system" ? "Zertifikat der Zertifizierungsstelle" : "Fingerabdruck (selbst signiert)") + "</p>" +
+    if (want("link") && d.none) html += '<div class="card"><h3>Verbindung zur Firewall</h3><p>' + NONE + "</p></div>";
+    else if (want("link")) html += '<div class="card ' + (d.kind === "pin" ? "bad" : "") + '"><h3>Verbindung zur Firewall</h3><div class="row sp"><b class="mono">' + esc(d.host) + "</b>" + conn + "</div>" +
+      (d.error ? '<p class="warnline" style="margin-top:8px">' + esc(d.error) + "</p>" : "") + '<p class="tiny" style="margin-top:8px">Letzter Kontakt ' + esc(ago(h.ok_t)) + (d.verify === "line" ? " · Über die Verbindung, die die Firewall selbst hält" : " · Prüfung: ") + (d.verify === "line" ? "" : d.verify === "system" ? "Zertifikat der Zertifizierungsstelle" : "Fingerabdruck (selbst signiert)") + "</p>" +
       (pn ? '<pre class="fp">SHA-256 ' + esc(pn.fp) + "</pre><div class=\"tiny\">gemerkt seit " + esc(dayClock(pn.since)) + "</div>" : "") +
-      (d.verify !== "system" ? '<div class="row" style="margin-top:10px"><button class="btn sm' + (d.kind === "pin" ? " bad" : "") + '" data-act="pin-trust">Zertifikat erneut bestätigen …</button></div>' : "") + "</div>";
+      (d.verify === "pin" ? '<div class="row" style="margin-top:10px"><button class="btn sm' + (d.kind === "pin" ? " bad" : "") + '" data-act="pin-trust">Zertifikat erneut bestätigen …</button></div>' : "") + "</div>";
     var pushHtml;
     if (!ps.supported) pushHtml = '<p class="warnline">' + (ps.secure === false ? "Push braucht eine sichere Verbindung (https). Öffne die App über deine https-Adresse." : "Dieser Browser kann keine Push-Meldungen empfangen. Auf iPhone/iPad: erst „Zum Home-Bildschirm“ hinzufügen.") + "</p>";
     else pushHtml = '<div class="row sp"><span>Auf diesem Gerät: ' + (ps.on ? chip("an", "ok") : chip("aus", "")) + '</span><span class="row">' + (ps.on ? '<button class="btn sm" data-act="push-test">Test</button><button class="btn sm ghost" data-act="push-off">Ausschalten</button>' : '<button class="btn sm pri" data-act="push-on">Einschalten</button>') + "</span></div>" +
@@ -343,11 +357,20 @@
   // ---------------------------------------------------------------- refresh loop
   function refresh() {
     return api("GET", "/api/state").then(function (j) {
+      if (S.fw && j.fw !== S.fw) { S.fw = ""; keepFw(); }      /* it is not connected any more */
       S.data = j; S.err = null; S.cached = false; S.skew = j.now - Date.now() / 1000;
       try { localStorage.setItem("sarah.last", JSON.stringify({ t: j.now, data: j })); } catch (e) { /* too large or private mode */ }
       var s = j.status; if (S.busy.analyze && s && !s.running && s.last && s.last.t > S.analyzeFrom) { S.busy.analyze = false; toast("Analyse fertig: " + (LEVEL[s.last.level] ? LEVEL[s.last.level][0] : "")); }
       update();
     }).catch(function (e) { if (e.kind === "login") return; S.err = errMsg(e); update(); });
+  }
+  function keepFw() { try { localStorage.setItem("sarah.fw", S.fw); } catch (e) { /* private mode */ } }
+  /* another firewall: nothing of the one before may stay on the page */
+  function choose(id) {
+    if (id === (S.data && S.data.fw)) return;
+    S.fw = id; keepFw(); S.data = null; S.tasks = []; S.busy = {}; INC.d = null; INC.open = null; APPV.d = null; APPV.open = null; APPV.det = null; PR.d = null; PR.err = null; PR.msg = {}; closeSheet();
+    if (S.mounted === "incidents") loadIncidents(); if (S.mounted === "protect") loadProtect();
+    update(); tick();
   }
   function tick() {
     clearTimeout(S.timer);
@@ -813,7 +836,7 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-act]"); if (!b || !S.me && b.dataset.act !== "sheet-close") return;
     var a = b.dataset.act;
-    if (a === "sheet-close") { if (e.target === b || b.classList.contains("btn")) closeSheet(); return; }
+    if (a === "sheet-close") { if (e.target === b || b.classList.contains("btn")) dropSheet(); return; }
     if (a === "sheet-ok") { var o = S.sheet, f = $("#shF"), v = f ? f.value : ""; closeSheet(); if (o && o.onOk) o.onOk(v); return; }
     if (a === "go") { location.hash = "#" + b.dataset.v; return; }
     if (a === "refresh") { refresh().then(function () { toast("Aktualisiert"); }); if (S.mounted === "tasks") loadTasks(); return; }
@@ -905,6 +928,7 @@
   function kind(k) { return function () { if (MON.kind !== k) { MON.kind = k; MP = null; mset("action", mparts("action").map(function (x) { return [(k === "threat" ? { pass: "allowed", block: "blocked" } : { allowed: "pass", blocked: "block" })[x[0]] || x[0], x[1]]; })); MON.rows = []; MON.sum = null; monSave(); } }; }
   function embed(host) {
     HOST = host; var on = "", going = false;
+    try { S.fw = localStorage.getItem("sarah.fw") || ""; } catch (e) { S.fw = ""; }
     try { var c = JSON.parse(localStorage.getItem("sarah.last") || "null"); if (c && c.data) { S.data = c.data; S.cached = true; S.skew = c.data.now - Date.now() / 1000; } } catch (e) { /* no cache */ }
     if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(function () { /* the app works without it */ });
     return {
@@ -913,7 +937,7 @@
       stop: function () { stopTimers(); going = S.me = false; closeSheet(); },
       show: function (p) { if (on === p) return; if (on) this.leave(); PAGES[p][1] && PAGES[p][1](); on = p; HOST.el.classList.add("sv"); mount(PAGES[p][0]); update(); },
       leave: function () { if (!on) return; unmountView(); clearTimeout(INC.timer); clearTimeout(MON.timer); S.mounted = null; on = ""; HOST.el.classList.remove("wide", "sv"); },
-      redraw: function () { if (on) update(); }
+      redraw: function () { if (on) update(); }, choose: choose
     };
   }
   window.Sarah = embed;

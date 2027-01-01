@@ -61,6 +61,10 @@ def addresses(v):
     return ','.join(out)
 
 
+class Busy(Exception):
+    """a firewall wants the model: everything else waits"""
+
+
 class Sarahs:
     def __init__(self, rollout, ai, clock=time.time):
         self.ro, self.fleet, self.ai, self.clock, self.lock = rollout, rollout.fleet, ai, clock, threading.RLock()
@@ -77,6 +81,7 @@ class Sarahs:
             self.d = {'set': dict(FIRST), 'doc': None, 'n': 0, 'fw': {}}
         self.q, self.said, self.served = {}, {}, {}                 # questions (firewall, id); last words of each firewall; when it was last served
         self.work, self.turn, self.first = threading.Condition(self.lock), threading.Lock(), False
+        self.left = lambda fid: None                                # main.py: what else knows something about a firewall that goes
         self.fleet.sarahs = self
 
     def save(self):
@@ -163,6 +168,7 @@ class Sarahs:
             self.said.pop(fid, None)
             if self.d['fw'].pop(fid, None) is not None:
                 self.save()
+        self.left(fid)
 
     # ---------------------------------------------------------------- the questions
     def _drop(self, fid):
@@ -249,6 +255,16 @@ class Sarahs:
 
     def start(self):
         threading.Thread(target=self.run, args=(threading.Event(),), daemon=True, name='sarahs').start()
+
+    def idle(self, fn):
+        """something that is not urgent (cases.py): only when no firewall waits or is being answered, else Busy"""
+        with self.lock:
+            if self.first or self._order() or not self.turn.acquire(blocking=False):
+                raise Busy()
+        try:
+            return fn()
+        finally:
+            self.turn.release()
 
     def own_turn(self, fn, most=240):
         """the firewall of this app (runner.py): looks for work when nobody else is being answered. Not before `most` seconds: then it looks next time"""

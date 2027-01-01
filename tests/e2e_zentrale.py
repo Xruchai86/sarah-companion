@@ -169,7 +169,7 @@ with sync_playwright() as pw:
     p.screenshot(path=SHOTS + '/erste-schritte.png')
     RO.password('ein-freigabe-passwort')
     until(p, "document.querySelector('.gd h2').textContent.includes('Schritt 3')", 14)
-    ok(FL.d[f1]['report']['can'] == ['lists', 'main', 'ways', 'edit', 'areas'] and 'System › SC Manager' in p.text_content('.gd'), 'danach: auf der Firewall erlauben, das echte Plugin meldet, dass es das kann')
+    ok(FL.d[f1]['report']['can'] == ['lists', 'main', 'ways', 'edit', 'areas', 'ask'] and 'System › SC Manager' in p.text_content('.gd'), 'danach: auf der Firewall erlauben, das echte Plugin meldet, dass es das kann')
     act(p, 'open', f1)
     ok('Nur ansehen' in p.text_content('#drawer') and 'Mehr erlaubst du nur auf dieser Firewall' in p.text_content('#drawer'), 'auch bei der Firewall steht, was sie erlaubt und wo man es ändert')
     act(p, 'close')
