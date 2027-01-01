@@ -393,6 +393,11 @@ denselben WireGuard-Tunnel verbunden sein und Änderungen annehmen. Tailscale un
 
 Unter **Ersatz** wählst du ein zweites Modell. Für Firewalls auf „über den SC Manager“ springt es ein, wenn das erste nicht antwortet.
 
+**Zwei Modelle für die Fälle** (ab 1.21.0): Unter „Kleines Modell dazu wählen“ nimmst du ein kleineres Modell für die erste Sichtung, zum Beispiel
+`qwen3.5:4b` zu `qwen3.5:9b`. Das große sieht sich einen Fall nur an, wenn sein Wert ab 41 liegt oder das kleine einen Verdacht hat. Beide laufen nacheinander.
+Laufen sie auf demselben Rechner, wird jedes nach seiner Antwort entladen. Hat der Rechner genug Speicher, schalte „Beide Modelle im Speicher lassen“ ein.
+Antwortet das kleine nicht brauchbar, übernimmt das große. Ohne zweites Modell macht das erste beides.
+
 „Modelle vergleichen“ stellt mehreren Modellen dieselben fünf erfundenen Lagen und zählt, wie oft Format, Einschätzung, Fakten und Sprache stimmen.
 
 ### S.A.R.A.H. für alle Firewalls (ab 1.18.0, Plugin ab 2.3.0)

@@ -2,7 +2,7 @@
 """S.A.R.A.H.'s engine (engine/) inside the SC Manager. Off until the owner turns it on; until then there is no file, no thread and no look at a log.
 
   who       only firewalls that give their logs to the SC Manager and let S.A.R.A.H. be run from here (sarahs.py). Both are consents of the firewall
-  model     the one chosen under System > KI (ai.py), also at another site. It asks only when no firewall wants something, and not more than CALLS times an hour
+  model     the one chosen under System > KI (ai.py), also at another site; with a small second one there, that takes the first look. It asks only when no firewall wants something, and not more than CALLS times an hour
   hidden    addresses are replaced before the question, as the setting of S.A.R.A.H. says, and put back in the answer
   messages  for the owner's own firewalls, once per device and day, not when S.A.R.A.H. reports an open incident there already (notify.py)
   online    the public lists: a switch of its own, off. Nothing of the own network is in such a request
@@ -84,7 +84,7 @@ class Cases:
     def open(self):
         with self.lock:
             if not self.e:
-                e = Engine(os.path.join(self.analyzer.dir, 'engine.duckdb'), self.sites, self.chat, self.tell, self.clock)
+                e = Engine(os.path.join(self.analyzer.dir, 'engine.duckdb'), self.sites, self.chat, self.tell, self.clock, self.sarahs.ai.two)
                 e.knowledge = Updates(e, sites=self.sites)
                 self.e = e
             return self.e
@@ -158,13 +158,13 @@ class Cases:
                 self.e.erase(fid)
 
     # ---------------------------------------------------------------- the model
-    def chat(self, fid, system, user, schema, tokens):
+    def chat(self, fid, system, user, schema, tokens, deep):
         now = self.clock()
         self.calls = [t for t in self.calls if t > now - 3600]
         if len(self.calls) >= CALLS or not self.sarahs.ai.d['on']:
             raise Busy()
         m = Mask(self.sarahs.d['set']['obfuscate'])
-        job = {'system': system, 'user': m.hide(user), 'limit': LIMIT, 'format': schema, 'tokens': tokens, 'now': True}
+        job = {'system': system, 'user': m.hide(user), 'limit': LIMIT, 'format': schema, 'tokens': tokens, 'now': True, 'quick': not deep}
 
         def go():
             self.calls.append(now)
@@ -265,7 +265,7 @@ class Cases:
         refs = {r['ref']: r['title'] for k in ('references', 'deep_references') for r in x.get(k, [])}
         said = c['deep'] or c['quick'] or {}
         return {'fw': c['site'], 'id': c['id'], 'asset': c['asset'], 't': int(c['stamp']), 'seen': int(c['seen'] or c['stamp']), 'again': c['again'], 'score': c['score'], 'state': c['state'], 'say': c['feedback'],
-                'title': x['signals'][0]['title'], 'spike': x['baseline']['spike'], 'model': x.get('model', ''), 'new': x.get('review_reason', ''), 'risk': said.get('risk'),
+                'title': x['signals'][0]['title'], 'spike': x['baseline']['spike'], 'model': x.get('model', ''), 'first': x.get('quick_model', ''), 'new': x.get('review_reason', ''), 'risk': said.get('risk'),
                 'said': {k: v for k, v in said.items() if isinstance(v, str)}, 'refs': [{'ref': r, 'title': refs.get(r, r)} for r in said.get('citations', [])],
                 'signals': [{'title': s['title'], 'source': s['source'], **{k: s['attrs'].get(k, '') for k in ('action', 'src_ip', 'dest_ip', 'dest_port', 'count', 'peers', 'cve')}} for s in x['signals'][:8]]}
 

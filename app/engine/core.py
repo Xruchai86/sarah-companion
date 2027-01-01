@@ -81,8 +81,9 @@ def open_db(path):
 class Engine:
     """sites() -> the firewalls it may look at now; chat: model.ask; notify(site, case) -> True sent, False not wanted, None later"""
 
-    def __init__(self, path, sites, chat, notify, clock=time.time):
+    def __init__(self, path, sites, chat, notify, clock=time.time, two=lambda: False):
         self.sites, self.chat, self.notify, self.now = sites, chat, notify, clock
+        self.two = two  # is there a small model for the first look?
         self.lock, self.stop, self.knowledge = threading.RLock(), threading.Event(), None
         self.db = open_db(path)
 
@@ -334,7 +335,13 @@ class Engine:
                 quick = json.loads(fast)
             else:
                 msg = self._context(site, ctx)
-                quick, ctx["model"] = ask(self._ask(site), msg)
+                try:
+                    quick, name = ask(self._ask(site), msg)
+                except ValueError:
+                    if not self.two():
+                        raise
+                    quick, name = ask(self._ask(site, True), msg)  # the small one cannot do it
+                ctx["model"] = ctx["quick_model"] = name
                 ctx["references"] = [reference(d) for d in msg["knowledge"]]
                 self.sql(
                     "UPDATE cases SET quick=?,context=? WHERE site=? AND cid=?",
@@ -347,7 +354,7 @@ class Engine:
                 msg = self._context(
                     site, ctx, triage={k: quick[k] for k in ("risk", "escalate")}
                 )
-                deep, ctx["model"] = ask(self._ask(site), msg, True)
+                deep, ctx["model"] = ask(self._ask(site, True), msg, True)
                 ctx["deep_references"] = [reference(d) for d in msg["knowledge"]]
             with self.transaction():
                 self.sql(
@@ -383,11 +390,11 @@ class Engine:
             )
         return True
 
-    def _ask(self, site):
+    def _ask(self, site, deep=False):
         def go(system, user, schema, tokens):
             if self.stop.is_set() or not self.permitted(site):
                 raise PermissionError()
-            return self.chat(site, system, user, schema, tokens)
+            return self.chat(site, system, user, schema, tokens, deep)
 
         return go
 

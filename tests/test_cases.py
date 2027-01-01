@@ -10,6 +10,7 @@ import threading
 import pytest
 
 from app import cases as C
+from app.ai import AiError
 from app.engine import core, feed, model, sources
 from app.engine.events import normalize
 from app.sarahs import Busy
@@ -97,6 +98,72 @@ def test_one_case_with_the_model_of_the_owner_and_hidden_addresses(on):
     asked = json.dumps([b['messages'] for b in on.oll.asked])
     assert len(on.oll.asked) == 2 and '192.168.1' not in asked and 'GERAET-1' in asked and '45.83.64.9' in asked and {b['model'] for b in on.oll.asked} == {'m'}
     assert on.sent[0][0]['title'] == 'Haus: Auffälliges Gerät 192.168.1.50' and len(on.sent) == 1
+
+
+@pytest.fixture
+def small(on):
+    s = FakeOllama('klein:4b', reply=lambda b: json.dumps(dict(json.loads(answer(b)), **SMALL)) if isinstance(b['format'], dict) else '{"ok":true}')
+    SMALL.clear()
+    SMALL.update(risk=10, escalate=False)
+    on.ai.set({'url': s.url, 'model': 'klein:4b', 'quick': True})
+    s.asked.clear()
+    yield s
+    s.stop()
+
+
+SMALL = {}
+
+
+def models(c):
+    return c['first'], c['model'], c['risk']
+
+
+def test_two_models_the_big_one_only_for_a_suspicion(on, small):
+    i = on.fw()
+    on.eve(i, src='192.168.1.7', sev=3, action='blocked')               # the rules give it less than 41
+    c, = on.go()
+    assert c['score'] < 41 and models(c) == ('klein:4b', 'klein:4b', 10) and len(small.asked) == 1 and not on.oll.asked
+    on.clock.t += 900
+    on.eve(i)                                                          # from 41 on: both, whatever the small one says
+    c = next(x for x in on.go() if x['asset'] == '192.168.1.50')
+    assert models(c) == ('klein:4b', 'm', 70) and len(small.asked) == 2 and len(on.oll.asked) == 1
+    for k, doubt in enumerate(({'risk': 41}, {'escalate': True})):     # or the small one has a doubt
+        SMALL.update({'risk': 10, 'escalate': False}, **doubt)
+        on.clock.t += 900
+        on.eve(i, src='192.168.1.%d' % (8 + k), sev=3, action='blocked')
+        on.go()
+        assert len(on.oll.asked) == 2 + k
+
+
+@pytest.mark.parametrize('bad', ['{"risk": 1}', 'nein'])
+def test_the_big_one_takes_over(on, small, bad):
+    small.reply = lambda b: bad
+    i = on.fw()
+    on.eve(i)
+    c, = on.go()
+    assert c['state'] == 'done' and models(c) == ('m', 'm', 70) and len(small.asked) == 1 and len(on.oll.asked) == 2
+    assert bool(on.ai.public()['c']['small']) is (bad == 'nein')       # an object that is not the one asked for is seen by the engine only
+
+
+def test_memory_of_two_models(on, small):
+    i, j = on.fw(), {'system': 's', 'user': 'u', 'limit': 60}
+    on.eve(i)
+    on.go()
+    assert not any('keep_alive' in b for b in on.oll.asked) and small.asked[0]['keep_alive'] == 0      # two computers: the big one stays loaded
+    on.ai.set({'url': on.oll.url, 'model': 'm'})
+    on.ai.d['quick'].update(url=on.ai.d['url'])
+    on.oll.asked.clear()
+    on.ai.answer(j), on.ai.answer(dict(j, quick=True))
+    assert [(b['model'], b['keep_alive']) for b in on.oll.asked][:2] == [('m', 0), ('klein:4b', 0)]
+    on.ai.d['quick']['both'] = True
+    on.oll.asked.clear()
+    on.ai.answer(j), on.ai.answer(dict(j, quick=True))
+    assert not any('keep_alive' in b for b in on.oll.asked)
+    on.ai.d['quick'].update(model='x')
+    with pytest.raises(AiError):
+        on.ai.set({'url': on.oll.url, 'model': 'm', 'quick': True})    # the same one twice
+    on.ai.no_quick()
+    assert not on.ai.two() and on.ai.answer(dict(j, quick=True))[2] == 'm'
 
 
 def test_only_firewalls_that_agreed(on):

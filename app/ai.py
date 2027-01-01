@@ -5,6 +5,9 @@ the tunnel (ways.py), or anywhere in the networks here.
   fallback   the model set up on the firewall stays what it is. Is the chosen one away, too slow, or answers without the JSON object asked for, the
              same question goes there, inside the time the firewall gives for it
   model      any model the Ollama there has; the list comes from it
+  quick      a second, smaller model for the first look at a case (cases.py). Only when that look finds something, or the rules already gave the case a
+             high value, the chosen model is asked for the closer one. One after the other. With `both` off the two share the memory: each is
+             unloaded after its answer. Fails the small one, the chosen one does the first look as well
   probe      five made-up situations with a known right answer (probe.json, the firewall's own instructions): how often a model gives a usable
              answer, the right level, German text, no name and no number that is not in the question. So models can be compared on the owner's own
              computers. Nothing of the real network is in it"""
@@ -114,6 +117,13 @@ class Ai:
         if not usable(reply):
             raise AiError('Das Modell hält sich nicht an das verlangte Format. Aktualisiere Ollama auf dem Rechner und versuche es noch einmal, oder nimm ein anderes Modell.')
         with self.lock:
+            if b.get('quick') is True:
+                if not self.d['on'] or (way, url, model) == (self.d['way'], self.d['url'], self.d['model']):
+                    raise AiError('Für die erste Sichtung brauchst du ein anderes, kleineres Modell.')
+                self.d['quick'] = {'way': way, 'url': url, 'model': model, 'think': 'auto', 'both': b.get('both') is True}
+                self.c.pop('small', None)
+                self.save()
+                return
             if b.get('spare') is True:
                 if not self.d['on'] or (way, url, model) == (self.d['way'], self.d['url'], self.d['model']):
                     raise AiError('Der Ersatz muss ein anderes Modell oder ein anderer Rechner sein.')
@@ -121,6 +131,9 @@ class Ai:
                 self.save()
                 return
             self.d.update(on=True, way=way, url=url, model=model, think=think)
+            q = self.d.get('quick')
+            if q and (q['way'], q['url'], q['model']) == (way, url, model):
+                self.d['quick'] = None
             self.c.update(why='', at=0)
             self.save()
 
@@ -128,6 +141,20 @@ class Ai:
         with self.lock:
             self.d['spare'] = None
             self.save()
+
+    def no_quick(self):
+        with self.lock:
+            self.d['quick'] = None
+            self.c.pop('small', None)
+            self.save()
+
+    def two(self):
+        return bool(self.d['on'] and self.d.get('quick'))
+
+    def _keep(self, m):
+        """two models on one computer that must share its memory: out again after the answer"""
+        q = self.d.get('quick') if self.d['on'] else None
+        return {'keep': 0} if q and not q['both'] and (m['way'], m['url']) == (q['way'], q['url']) else {}
 
     def off(self):
         with self.lock:
@@ -140,7 +167,7 @@ class Ai:
         try:
             return self._ask({'system': q['system'], 'user': q['user'], 'limit': q['limit'],
                               'model': {'url': m['url'], 'model': m['model'], 'think': think_mode(m['model'], m['think']), 'num_predict': max(OUT.get(m['think'], 900), q.get('tokens') or 0), 'num_ctx': 8192, 'temperature': 0.2,
-                                        **({'format': q['format']} if q.get('format') else {})}})
+                                        **({'format': q['format']} if q.get('format') else {}), **({'keep': m['keep']} if 'keep' in m else {})}})
         except RuntimeError as e:
             raise AiError(why(e)) from None
 
@@ -158,7 +185,7 @@ class Ai:
         try:
             base = self.base(d['way'], d['url'])
             get_json(base + '/api/version', CHECK)                # nobody there: known after some seconds, not after the whole time
-            reply, meta = self._one(dict(d, url=base), dict(job, limit=max(30, limit // 2 if limit > 4 * LEFT else limit - LEFT)))
+            reply, meta = self._one(dict(d, url=base, **self._keep(d)), dict(job, limit=max(30, limit // 2 if limit > 4 * LEFT else limit - LEFT)))
             if not usable(reply):
                 raise AiError('Die Antwort hatte nicht das verlangte Format.')
             self.c.update(used=self.c['used'] + 1, last=d['model'], why='', at=int(self.clock()))
@@ -173,25 +200,33 @@ class Ai:
 
     def answer(self, job):
         """a question of a firewall that is set up over the SC Manager (sarahs.py) -> (reply, counters, model). The firewall has no other model, so the
-        second one chosen here steps in when the first is away or answers nonsense"""
+        second one chosen here steps in when the first is away or answers nonsense.
+        job['quick']: the first look at a case, for the small model when there is one"""
         with self.lock:
             d, spare = dict(self.d), self.d.get('spare')
+            small = d.get('quick') if job.get('quick') else None
         if not d['on']:
             raise AiError('Im SC Manager ist kein Modell gewählt.')
         said, t0 = '', time.monotonic()
-        for n, m in enumerate([d] + ([spare] if spare else [])):
+        for n, m in enumerate(([small] if small else []) + [d] + ([spare] if spare else []), -1 if small else 0):
             try:
                 base = self.base(m['way'], m['url'])
                 get_json(base + '/api/version', CHECK)
                 left = int(job['limit'] - (time.monotonic() - t0)) if job.get('now') else job['limit']      # somebody waits at a page: one time for both
-                reply, meta = self._one(dict(m, url=base), dict(job, limit=max(30, left)))
+                if n < 0:
+                    left //= 2                                    # a slow small one must leave time for the other
+                reply, meta = self._one(dict(m, url=base, **self._keep(m)), dict(job, limit=max(30, left)))
                 if not usable(reply):
                     raise AiError('Die Antwort hatte nicht das verlangte Format.')
             except (AiError, RuntimeError) as e:
                 said = why(e)
-                if not n:
+                if n < 0:
+                    self.c['small'] = said
+                elif not n:
                     self.c.update(why=said, at=int(self.clock()), fell=self.c['fell'] + 1)
                 continue
+            if n < 0:
+                self.c['small'] = ''
             self.c.update(last=m['model'], at=int(self.clock()), **({} if n else {'why': '', 'used': self.c['used'] + 1}))
             return reply, meta, m['model']
         raise AiError(said)
@@ -278,4 +313,4 @@ class Ai:
     def public(self):
         with self.lock:
             d = self.d
-            return {**{k: d[k] for k in ('on', 'way', 'url', 'model', 'think', 'probe')}, 'spare': d.get('spare'), 'home': {k: d['home'][k] for k in ('url', 'model')} if d['home'] else None, 'c': dict(self.c), 'run': dict(self.run) if self.run else None, 'cases': len(self.cases()['cases'])}
+            return {**{k: d[k] for k in ('on', 'way', 'url', 'model', 'think', 'probe')}, 'spare': d.get('spare'), 'quick': d.get('quick'), 'home': {k: d['home'][k] for k in ('url', 'model')} if d['home'] else None, 'c': dict(self.c), 'run': dict(self.run) if self.run else None, 'cases': len(self.cases()['cases'])}

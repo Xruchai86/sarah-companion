@@ -990,7 +990,7 @@ def create_app(env=None, start_poller=True):
         if no:
             return no
         b = body()
-        does = {'models': (lambda: {'models': ai.models(str(b.get('way') or ''), b.get('url'))}, ''), 'set': (lambda: ai.set(b), 'KI: Modell gewählt'), 'nospare': (ai.no_spare, 'KI: Ersatz entfernt'), 'off': (ai.off, 'KI: wieder die der Firewall'), 'probe': (lambda: ai.probe(b.get('models'), b.get('home') is True), 'KI: Vergleich gestartet'), 'stop': (ai.stop, '')}
+        does = {'models': (lambda: {'models': ai.models(str(b.get('way') or ''), b.get('url'))}, ''), 'set': (lambda: ai.set(b), 'KI: Modell gewählt'), 'nospare': (ai.no_spare, 'KI: Ersatz entfernt'), 'noquick': (ai.no_quick, 'KI: kleines Modell entfernt'), 'off': (ai.off, 'KI: wieder die der Firewall'), 'probe': (lambda: ai.probe(b.get('models'), b.get('home') is True), 'KI: Vergleich gestartet'), 'stop': (ai.stop, '')}
         if what not in does:
             return err('Nicht gefunden.', 404)
         try:

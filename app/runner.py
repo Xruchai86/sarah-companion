@@ -68,6 +68,8 @@ def ask_ollama(job):
             'messages': [{'role': 'system', 'content': job['system']}, {'role': 'user', 'content': job['user']}]}
     if m.get('think') is not None:
         body['think'] = m['think']
+    if 'keep' in m:
+        body['keep_alive'] = m['keep']
     limit = max(30, int(job.get('limit') or 900))
     try:
         r = _post(base + '/api/chat', body, limit)
