@@ -3,6 +3,7 @@
 OPNsense itself reads it (ref/core scripts/filter/read_log.py), 1.2.0 text lines are migrated; the four log types with filters (time, text,
 fields, networks, negation, wildcard), paging, detail, summary, CSV without spreadsheet formulas; nothing from a request becomes SQL."""
 import json, time
+import duckdb
 import pytest
 from app.analyzer import Analyzer
 from app.logs import Logs, BadQuery, parse_filterlog, where, safe_cell
@@ -163,7 +164,7 @@ def test_paging_detail_summary_csv(L):
 def test_lines_of_1_2_0_are_migrated(tmp_path):
     a = Analyzer(str(tmp_path), {'ANALYZER_PORT': '0'})
     with a.dblock:
-        a.con.execute("INSERT INTO sys VALUES (?, 'filterlog', ?), (?, 'audit', 'login')", [NOW - 50, FW_TCP4, NOW - 40])
+        a.con.execute("INSERT INTO sys (t, program, msg) VALUES (?, 'filterlog', ?), (?, 'audit', 'login')", [NOW - 50, FW_TCP4, NOW - 40])
     a.stop()
     b = Analyzer(str(tmp_path), {'ANALYZER_PORT': '0'})
     L = Logs(b)
@@ -195,6 +196,26 @@ def test_the_api(cli):
     rid = c.get('/api/logs/threat').get_json()['rows'][0]['id']
     assert json.loads(c.get('/api/logs/threat/entry/%d' % rid).get_json()['raw'])['alert']['signature'] == 'X'
     fw.rulemap = {'02f4bab031b57d1e30553ce08e0ec131': 'Default deny rule'}
-    assert c.get('/api/logs/rules').get_json() == {'02f4bab031b57d1e30553ce08e0ec131': 'Default deny rule'}
+    assert c.get('/api/logs/rules').get_json() == {'02f4bab031b57d1e30553ce08e0ec131': 'Default deny rule', 'fw': {'home': {'02f4bab031b57d1e30553ce08e0ec131': 'Default deny rule'}}}
     c2 = app.test_client()
     assert c2.get('/api/logs/threat').status_code == 401
+
+
+def test_filter_several_values_and_names():
+    """the visible filters of the archive: several values of a field, "!" turns one round, and words as they come (signatures, names of rules)"""
+    con = duckdb.connect()
+    con.execute('CREATE TABLE eve (t DOUBLE, type VARCHAR, sig VARCHAR, cat VARCHAR, host VARCHAR, src VARCHAR, dst VARCHAR, sport INTEGER, dport INTEGER, sev INTEGER, action VARCHAR)')
+    S = ['ET SCAN Test (a), 100%', 'x|y', '!laut', 'unter_strich', 'unterXstrich']
+    for i, g in enumerate(S):
+        con.execute("INSERT INTO eve VALUES (?, 'alert', ?, NULL, NULL, ?, NULL, 1, ?, ?, 'allowed')", [NOW - 9, g, '10.0.0.%d' % i, 80 + i, 1 + i % 4])
+
+    def got(**a):
+        w, par = where('threat', a, NOW)
+        return sorted(S.index(r[0]) for r in con.execute('SELECT sig FROM eve WHERE ' + w, par).fetchall())
+    assert got(sig='ET SCAN Test (a), 100%25') == [0] and got(sig='x%7Cy') == [1] and got(sig='%21laut') == [2] and got(sig='!x%7Cy') == [0, 2, 3, 4]
+    assert got(src='10.0.0.1|10.0.0.3') == [1, 3] and got(src='!10.0.0.1|!10.0.0.3') == [0, 2, 4] and got(src='10.0.0.0/30|!10.0.0.2') == [0, 1, 3]
+    assert got(port='80|84') == [0, 4] and got(port='!80|!84') == [1, 2, 3] and got(sev='1|2') == [0, 1, 4]
+    assert got(sig='unter_*') == [3] and got(q='unter_') == [3] and got(q='100%') == [0]      # "_" and "%" are letters, only "*" is a joker
+    for bad in ({'sig': 'a\x00b'}, {'sig': 'x' * 201}, {'src': '|'.join(['10.0.0.1'] * 60)}, {'port': '80|x'}, {'port': '99999'}, {'src': "1' OR '1'='1"}):
+        with pytest.raises(BadQuery):
+            where('threat', bad, NOW)

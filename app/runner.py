@@ -38,8 +38,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def get_json(url, timeout):
+    return _post(url, None, timeout)
+
+
 def _post(url, body, timeout):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'sarah-companion/runner'}, method='POST')
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'sarah-companion/runner'}, method='GET' if body is None else 'POST')
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -79,6 +83,7 @@ def ask_ollama(job):
 class Runner:
     def __init__(self, ask=ask_ollama):
         self.ask = ask
+        self.turn = lambda fn: fn()                                # main.py: one after the other with the questions of the other firewalls (sarahs.py)
         self.c = {'jobs': 0, 'analyses': 0, 'investigations': 0, 'failed': 0, 'last': 0, 'error': None, 'why': None, 'busy': None}
 
     def step(self, opn):
@@ -91,8 +96,8 @@ class Runner:
             t0 = time.time()
             answer = {'id': job['id']}
             try:
-                reply, meta = self.ask(job)
-                answer.update(reply=reply, meta=meta)
+                reply, meta, *other = self.ask(job)
+                answer.update(reply=reply, meta=meta, **({'model': other[0]} if other else {}))      # another model than the firewall's own (ai.py)
                 self.c['error'] = None
             except Exception as e:
                 answer['error'] = str(e)[:300]
@@ -110,7 +115,7 @@ class Runner:
     def run(self, opn, stop):
         while not stop.wait(EVERY):
             try:
-                self.step(opn)
+                self.turn(lambda: self.step(opn))
             except Exception as e:                                   # the firewall is away: it asks the model itself after 5 minutes
                 self.c['error'] = str(e)[:200]
                 log.warning("runner: %s", e)

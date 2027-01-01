@@ -166,7 +166,7 @@ def decide(seen, st, inv, prefs, now, error=None, error_kind=None):
     # ------------------------------------------------------------ 6. the weekly report (os-scdeck 2.0.31, off unless switched on there)
     t, lines = week_of(st)
     if t > int(seen.get('week_t', t)) and ev.get('weekly', True):
-        notes.append(note('weekly', 'calm', 'Wochenbericht', '; '.join('%s: %s' % (a, b) for a, b in lines), 'more', 'weekly'))
+        notes.append(note('weekly', 'calm', 'Wochenbericht', '; '.join('%s: %s' % (a, b) for a, b in lines), 'core', 'weekly'))
     seen['week_t'] = max(t, int(seen.get('week_t') or 0))
 
     return _quiet_filter(notes, held, seen, prefs, now)

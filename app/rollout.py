@@ -7,6 +7,8 @@ here is what the owner wants (draft), what was given out last (goal), and who is
              rest. The first failure holds back everything that has not been picked up yet
   password   the release password opens the private key (Ed25519, scrypt + AES-GCM). It is kept nowhere: a stolen session, a copy of /data or this code
              without the owner cannot change a firewall. Each firewall pins the public half when its owner gives the right there
+             Every other user who may release has a box of their own around the same key (key.users): made by the owner with a release code that
+             lives a week, after that it opens with a password only that user knows. Taking the right away throws the box away
   job        for one firewall, with the state it was compared with, an end date and a growing number; signed when the round is released
 Whatever a firewall says is checked here (clean_*): it may belong to somebody else."""
 import copy
@@ -23,12 +25,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from .fleet import allowed, opens
+
 log = logging.getLogger('sarah.rollout')
 DOMAIN = b'scdeck-central-job-1\0'                          # the same line as in central_lists.py of the plugin
 AREAS = ('own', 'family', 'client')
 SETS, FEEDS = ('addr', 'web_block', 'web_allow', 'feed_free'), ('block', 'feodo', 'drop', 'drop6')
 MAX = {'addr': 500, 'web_block': 2000, 'web_allow': 2000, 'feed_free': 100}
-JOB_TTL, FAST, QUIET, HIST = 7 * 86400, 600, 600, 20
+JOB_TTL, QUIET, HIST = 7 * 86400, 600, 20
 OPEN, FAIL = ('check', 'queued', 'trial', 'asked', 'held'), ('back', 'refused', 'late', 'cant')
 RE_WEB = re.compile(r'(?=.{1,250}$)(\*|[^\s./*^?&=;+]+)(\.(\*|\^|[^\s./*^?&=;+]+))+(/[^\s]*)?')
 RE_HEX64, RE_ID, RE_CODE = re.compile(r'[0-9a-f]{64}'), re.compile(r'[0-9a-f]{12,32}'), re.compile(r'[a-z]{1,16}')
@@ -114,8 +118,27 @@ class Rollout:
         self.d.setdefault('key', None)
         self.d.setdefault('seq', 0)
         fleet.rollout = self
+        self.main = self.ways = self.edits = self.areas = None                 # the Main profile (mains.py) and the ways through the tunnel (ways.py), single rules and objects (edits.py), every other area (areas.py): the same key, the same jobs, own pages
+
+    def _others(self):
+        return [o for o in (self.main, self.ways, self.edits, self.areas) if o]
+
+    def wants(self, fid):
+        """is there something this firewall has not fetched yet?"""
+        r = (self.d['areas'].get((self.fleet.d.get(fid) or {}).get('area')) or {}).get('round')
+        e = r['fw'].get(fid) if r and not r.get('end') else None
+        p = (self.d['fw'].get(fid) or {}).get('proposal')
+        if any(o.wants(fid) for o in self._others()):
+            return True
+        return bool(e and (e['s'] == 'check' or (e['s'] == 'queued' and not e.get('sent')))) or bool(p and not (e and e.get('job') == p and e['s'] == 'asked') and not any(o.asked(fid, p) for o in self._others()))
 
     def save(self):
+        self._write()
+        for fid in list(self.fleet.bells):                     # whatever changed: who is concerned is told now, not with its next minute
+            if self.wants(fid):
+                self.fleet.ring(fid)
+
+    def _write(self):
         tmp = self.path + '.tmp'
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
             json.dump(self.d, f, separators=(',', ':'), ensure_ascii=False)
@@ -139,22 +162,67 @@ class Rollout:
         if len(new) < 10:
             raise RollError('Das Freigabe-Passwort braucht mindestens 10 Zeichen.')
         with self.lock:
-            if any(self._running(a) for a in self.d['areas']):
+            if any(self._running(a) for a in self.d['areas']) or any(o.busy() for o in self._others()):
                 raise RollError('Gerade wird noch etwas verteilt. Warte, bis das fertig ist.')
+            others = {}
             if self.d['key'] and old is not None:
-                priv = self._open(old)
-            else:
+                priv, others = self._open(old), self.d['key'].get('users') or {}
+            else:                                              # a new key: the boxes of the others hold the old one, they need a new release code
                 priv = Ed25519PrivateKey.generate()
-            salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
-            raw = priv.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
             pub = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
-            self.d['key'] = {'pub': pub, 'salt': salt.hex(), 'nonce': nonce.hex(), 'box': AESGCM(self._kdf(new, salt)).encrypt(nonce, raw, DOMAIN).hex()}
+            self.d['key'] = dict(self._box(priv, new), pub=pub, users=others)
+            self.save()
+            for fid in list(self.fleet.bells):                 # every firewall shows the new key as something to agree to
+                self.fleet.ring(fid)
+
+    def _box(self, priv, password):
+        salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+        raw = priv.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+        return {'salt': salt.hex(), 'nonce': nonce.hex(), 'box': AESGCM(self._kdf(password, salt)).encrypt(nonce, raw, DOMAIN).hex()}
+
+    def grant(self, uid, password, code):
+        """the owner lets another user release: a box that opens with this one-time code"""
+        with self.lock:
+            priv = self._open(password)
+            self.d['key'].setdefault('users', {})[uid] = dict(self._box(priv, code), until=int(self.clock()) + JOB_TTL)
             self.save()
 
-    def _open(self, password):
+    def revoke(self, uid):
+        with self.lock:
+            if self.d['key'] and (self.d['key'].get('users') or {}).pop(uid, None):
+                self.save()
+
+    def own_password(self, uid, old, new):
+        """a user's own release password; old = the release code or the password so far"""
+        new = str(new or '')
+        if len(new) < 10:
+            raise RollError('Das Freigabe-Passwort braucht mindestens 10 Zeichen.')
+        if new == str(old or ''):
+            raise RollError('Nimm ein neues Passwort.')
+        with self.lock:
+            priv = self._open(old, uid, first=True)
+            self.d['key']['users'][uid] = self._box(priv, new)
+            self.save()
+
+    def has_key(self, uid=None):
+        """'' = none, 'code' = the release code is waiting, 'own' = may release"""
+        k = self.d['key']
+        if uid is None:
+            return 'own' if k else ''
+        b = ((k or {}).get('users') or {}).get(uid)
+        return '' if not b or b.get('until', self.clock() + 1) < self.clock() else 'code' if b.get('until') else 'own'
+
+    def _open(self, password, uid=None, first=False):
         k = self.d['key']
         if not k:
             raise RollError('Lege zuerst ein Freigabe-Passwort fest.')
+        if uid:
+            has = self.has_key(uid)
+            if not has:
+                raise RollError('Dir fehlt noch ein Freigabe-Code. Den gibt dir der Inhaber.')
+            if has == 'code' and not first:
+                raise RollError('Lege zuerst dein eigenes Freigabe-Passwort fest, unter System › Mein Zugang.')
+            k = k['users'][uid]
         try:
             raw = AESGCM(self._kdf(str(password or ''), bytes.fromhex(k['salt']))).decrypt(bytes.fromhex(k['nonce']), bytes.fromhex(k['box']), DOMAIN)
         except InvalidTag:
@@ -225,18 +293,31 @@ class Rollout:
             self.edit(f['area'], k, 'add', v)
 
     # ---------------------------------------------------------------- a round
-    def _may(self, fid):
-        """None = can take part, else a code the page explains"""
+    def _may(self, fid, area='lists'):
+        """None = this firewall takes changes of this area (fleet.SCOPES), else a code the page explains"""
         f, x = self.fleet.d.get(fid) or {}, self.d['fw'].get(fid)
         if f.get('state') != 'active':
             return 'off'
-        if (f.get('report') or {}).get('right', 'view') == 'view':
-            return 'view'
-        if not x or not x.get('base'):
+        may = allowed(f.get('report') or {})
+        if not opens(may, area):
+            return 'area' if may else 'view'               # area: it allows something, only not this
+        if not x or (area == 'lists' and not x.get('base')):
             return 'wait'
         if not self.d['key'] or x.get('pub') != self.d['key']['pub']:
             return 'key'
         return None
+
+    def may_or_old(self, fid, area):
+        """_may() for the page, and 'plugin' when the SC Deck there is too old for this area"""
+        c = self._may(fid, area)
+        return 'plugin' if c in (None, 'area') and area not in ((self.fleet.d[fid].get('report') or {}).get('can') or []) else c
+
+    def waits(self, fid):
+        """is a round of lists, a way or a single change still on its way to this firewall?"""
+        if any(o.busy(fid) for o in (self.ways, self.edits, self.areas) if o):
+            return True
+        r = (self.d['areas'].get((self.fleet.d.get(fid) or {}).get('area')) or {}).get('round')
+        return bool(r) and not r.get('end') and bool(r.get('first')) and (r['fw'].get(fid) or {}).get('s') in ('queued', 'trial', 'asked', 'held')
 
     def _running(self, area):
         r = self.d['areas'].get(area, {}).get('round')
@@ -253,13 +334,17 @@ class Rollout:
             a['round'] = {'id': secrets.token_hex(8), 'kind': 'set', 't': int(self.clock()), 'set': copy.deepcopy(a['draft']), 'fw': {i: {'s': 'check'} for i in ids}}
             self.save()
 
-    def _sign(self, priv, fid, r, body):
+    def job(self, priv, fid, body):
+        """one signed job for one firewall"""
         self.d['seq'] = max(self.d['seq'] + 1, int(self.clock() * 1000))
         jid = secrets.token_hex(8)
         p = json.dumps(dict(body, id=jid, fw=fid, seq=self.d['seq'], until=int(self.clock()) + JOB_TTL), separators=(',', ':'), ensure_ascii=False)
-        r['fw'][fid].update(job=jid, until=int(self.clock()) + JOB_TTL, msg={'id': jid, 'p': p, 's': priv.sign(DOMAIN + p.encode()).hex()})
+        return {'job': jid, 'until': int(self.clock()) + JOB_TTL, 'msg': {'id': jid, 'p': p, 's': priv.sign(DOMAIN + p.encode()).hex()}}
 
-    def release(self, area, password, ids, first):
+    def _sign(self, priv, fid, r, body):
+        r['fw'][fid].update(self.job(priv, fid, body))
+
+    def release(self, area, password, ids, first, uid=None):
         """sign one job for every chosen firewall; only the first may go"""
         with self.lock:
             a = self._area(area)
@@ -271,7 +356,9 @@ class Rollout:
             ids = [i for i in map(str, ids if isinstance(ids, list) else []) if (r['fw'].get(i) or {}).get('s') == 'checked' and not r['fw'][i]['plan']['err'] and not self._may(i)]
             if not ids or str(first) not in ids:
                 raise RollError('Wähle die Firewall, die zuerst an der Reihe ist.')
-            priv = self._open(password)
+            if any(o.busy(i) for i in ids for o in self._others()):
+                raise RollError('Auf einer dieser Firewalls läuft gerade eine andere Änderung. Warte, bis sie fertig ist.')
+            priv = self._open(password, uid)
             r['fw'] = {i: r['fw'][i] for i in ids}
             for i in ids:
                 x = self.d['fw'][i]
@@ -310,7 +397,7 @@ class Rollout:
                 self._finish(area)
             self.save()
 
-    def undo(self, area, password, ids):
+    def undo(self, area, password, ids, uid=None):
         """the last round back, on all or some: every firewall has kept its own way back for a day"""
         with self.lock:
             a = self._area(area)
@@ -320,7 +407,7 @@ class Rollout:
             ids = [i for i in map(str, ids if isinstance(ids, list) else []) if self.can_undo(r, i) and not self._may(i)]
             if not ids:
                 raise RollError('Diese Änderung lässt sich dort nicht mehr zurücknehmen. Stelle stattdessen einen früheren Stand her.')
-            priv = self._open(password)
+            priv = self._open(password, uid)
             n = {'id': secrets.token_hex(8), 'kind': 'undo', 't': int(self.clock()), 'go': int(self.clock()), 'set': r['before'], 'first': ids[0], 'fw': {i: {'s': 'queued'} for i in ids},
                  'all': all(i in ids for i, x in r['fw'].items() if x['s'] == 'ok')}
             for i in ids:
@@ -360,8 +447,10 @@ class Rollout:
         key = self.d['key']
         out = {'pub': key['pub']} if key else {}
         if not isinstance(said, dict):
-            if fid in self.d['fw'] and (f.get('report') or {}).get('right') == 'view':
+            if fid in self.d['fw'] and not allowed(f.get('report') or {}):
                 self.d['fw'].pop(fid)
+                for o in self._others():
+                    o.gone(fid)
                 self._drop_out(fid, f['area'])
                 self.save()
             return out
@@ -372,6 +461,8 @@ class Rollout:
             x.update(base=b, lists=clean_lists(said['lists']))
         elif 'lists' in said:
             x.update(base=b, lists=None)                         # too long to send
+        elif 'lists' not in allowed(f.get('report') or {}):
+            x.update(base='', lists=None)                        # not allowed any more: the app forgets them
         elif x.get('base') != b:
             out['need'] = True
         for k in ('undo', 'trial', 'proposal'):
@@ -389,10 +480,15 @@ class Rollout:
                 out['job'] = e['msg']
                 changed |= not e.get('sent')
                 e['sent'] = True
-            now = self.clock()
-            if e['s'] in ('check', 'queued', 'trial') or (e['s'] in ('checked', 'held') and now - r.get('go', r['t']) < FAST):
+            if e['s'] == 'trial':                                # until it holds; everything else reaches the firewall over its open call
                 out['stay'] = True
-        if x['proposal'] and not (e and e.get('job') == x['proposal'] and e['s'] == 'asked'):
+        may = allowed(f.get('report') or {})
+        for o in self._others():
+            if opens(may, o.AREA):
+                o.exchange(fid, said, out)
+            else:
+                o.gone(fid)                                      # nothing of an area the firewall does not allow waits or stays
+        if x['proposal'] and not (e and e.get('job') == x['proposal'] and e['s'] == 'asked') and not any(o.asked(fid, x['proposal']) for o in self._others()):
             out['void'] = x['proposal']                          # withdrawn, or of a round that is long over
         if changed:
             self.save()
@@ -451,6 +547,8 @@ class Rollout:
     def gone(self, fid, area):
         """removed, uncoupled or moved to another area (fleet.py, under the lock)"""
         self.d['fw'].pop(fid, None)
+        for o in self._others():
+            o.gone(fid)
         self._drop_out(fid, area)
         self.save()
 

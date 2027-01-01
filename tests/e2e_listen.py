@@ -108,6 +108,13 @@ def beat():
 
 
 threading.Thread(target=beat, daemon=True).start()
+def nav(p, to):
+    if to == 'fw':
+        return p.click('#nav [data-v=fws]')
+    p.evaluate("p => { location.hash = '#' + p }", to)
+    p.wait_for_timeout(200)
+
+
 with sync_playwright() as pw:
     b = pw.chromium.launch()
 
@@ -128,7 +135,7 @@ with sync_playwright() as pw:
     T = lambda s='#main': p.text_content(s)      # noqa: E731
     p = page()
     print('== 1 Noch nichts da')
-    act(p, 'go', 'lists')
+    nav(p, 'lists')
     ok('Noch keine Firewall' in T(), 'ohne Firewall sagt die Seite, was zuerst kommt')
     A = Fw('Zuhause', web_block=['eigene.example'])
     B = Fw('Büro Süd', addr=['203.0.113.7'])
@@ -137,10 +144,10 @@ with sync_playwright() as pw:
     A.right = B.right = 'view'
     time.sleep(.6)
     p.reload()
-    act(p, 'go', 'lists')
+    nav(p, 'lists')
     p.wait_for_selector('[data-list="addr"]')
-    ok('System › Zentrale' in T('#main .note'), 'solange keine Firewall es erlaubt, steht da, wo man es erlaubt')
-    act(p, 'go', 'roll')
+    ok('System › SC Manager' in T('#main .note'), 'solange keine Firewall es erlaubt, steht da, wo man es erlaubt')
+    nav(p, 'roll')
     ok(p.locator('[data-a="pick"][disabled]').count() == 3 and 'zuerst ein Freigabe-Passwort' in T(), 'keine wählbar, der Grund steht dabei')
 
     print('== 2 Freigabe-Passwort')
@@ -157,7 +164,7 @@ with sync_playwright() as pw:
         f.pub, f.right = f.agree, 'full'
 
     print('== 3 Listen')
-    act(p, 'go', 'lists')
+    nav(p, 'lists')
     act(p, 'ladd', 'addr')
     ok(p.evaluate('document.activeElement.id') == 'n-addr', 'ohne Eintrag geschieht nichts, der Cursor steht im Feld')
     p.fill('#n-addr', '192.168.1.9')
@@ -186,7 +193,7 @@ with sync_playwright() as pw:
     ok(p.locator('[data-list="web_block"] .le').count() == 1 and p.evaluate('document.activeElement.id') == 'q-web_block', 'Suche in der Liste, der Cursor bleibt stehen')
     p.fill('#q-web_block', '')
     RO.edit('own', 'web_block', 'del', '\n'.join('seite%d.example' % i for i in range(40)))
-    ok(p.locator('.ls .wo').count() == 5 and 'über allen Richtlinien' in T('[data-list="addr"] .wo') and 'URL-Profil' in T('[data-list="web_block"] .wo') and 'Eigene Aliase' in T('#main .note'), 'bei jeder Liste steht, wo sie wirkt, und dass Aliase nicht dazugehören')
+    ok(p.locator('.ls .wo').count() == 5 and 'über allen Richtlinien' in T('[data-list="addr"] .wo') and 'URL-Profil' in T('[data-list="web_block"] .wo') and 'änderst du unter Regeln und Objekte' in T('#main .note'), 'bei jeder Liste steht, wo sie wirkt, und dass Aliase nicht dazugehören')
     p.screenshot(path=SHOTS + '/listen.png', full_page=True)
 
     print('== 4 Vergleichen')
@@ -230,7 +237,7 @@ with sync_playwright() as pw:
 
     print('== 6 Abweichungen bei einer Firewall')
     A.l['web_block'] = ['eigene.example']
-    act(p, 'go', 'fw')
+    nav(p, 'fw')
     until(p, "document.querySelector('.fwt').textContent.includes('1 Eintrag fehlt')", 12)
     act(p, 'open', A.id)
     t = T('#drawer')
@@ -245,7 +252,7 @@ with sync_playwright() as pw:
     act(p, 'close')
 
     print('== 7 Eine behält es nicht')
-    act(p, 'go', 'roll')
+    nav(p, 'roll')
     act(p, 'rcheck')
     p.wait_for_selector('[data-a="release"]', timeout=12000)
     ok('Auf Büro Süd übernehmen' in T('[data-a="release"]') and p.locator('[data-a="rfirst"]').count() == 0, 'nur dort gibt es etwas zu tun, also zuerst dort')
@@ -278,7 +285,7 @@ with sync_playwright() as pw:
     ok(n >= 1 and T('#title') == 'Listen', 'ein früherer Stand kommt in die Listen, nicht gleich auf die Firewalls')
     B.right = 'propose'
     RO.edit('own', 'addr', 'add', '203.0.113.50')
-    act(p, 'go', 'roll')
+    nav(p, 'roll')
     until(p, "document.querySelector('[data-a=pick][data-v=\"%s\"]').textContent.includes('Vorschläge')" % B.id, 12)
     act(p, 'pick', A.id)
     act(p, 'rcheck')
@@ -307,7 +314,7 @@ with sync_playwright() as pw:
     X.pub = X.agree
     X.no = [['addr', '<img src=x onerror=alert(2)>', 'boese'], ['<b>', 'x', 'y']]
     time.sleep(.6)
-    act(p, 'go', 'lists')
+    nav(p, 'lists')
     p.wait_for_selector('[data-a="larea"][data-v="client"]', timeout=12000)
     act(p, 'larea', 'client')
     until(p, "!document.querySelector('.le')")
@@ -316,13 +323,13 @@ with sync_playwright() as pw:
     act(p, 'ladd', 'addr')
     p.wait_for_selector('[data-list="addr"] .le')
     ok('203.0.113.99' not in RO.d['areas']['own']['draft']['addr'], 'und bleiben dort')
-    act(p, 'go', 'roll')
+    nav(p, 'roll')
     act(p, 'rcheck')
     p.wait_for_selector('[data-a="release"]', timeout=12000)
     act(p, 'rfw', X.id)
     ok(p.locator('#drawer img, #drawer svg, #main img').count() == 0 and '<img' in T('#drawer'), 'fremder Text bleibt Text')
     act(p, 'close')
-    act(p, 'go', 'fw')
+    nav(p, 'fw')
     act(p, 'open', X.id)
     ok(p.locator('#drawer img, #drawer svg').count() == 0 and '<svg' in T('#drawer'), 'auch bei der Firewall')
     act(p, 'close')
@@ -338,13 +345,13 @@ with sync_playwright() as pw:
         q = page(w, h, ph)
         q.wait_for_selector('.fwt')
         for look in ('passage', 'wasserlinie', 'signal'):
-            q.click('#looks [data-l="%s"]' % look)
+            q.evaluate("l => document.querySelector('#looks [data-l=' + l + ']').click()", look)
             for what in ('listen', 'wahl', 'vergleich', 'firewall'):
                 if what == 'listen':
-                    act(q, 'go', 'lists')
+                    nav(q, 'lists')
                     act(q, 'larea', 'own')
                 if what == 'wahl':
-                    act(q, 'go', 'roll')
+                    nav(q, 'roll')
                     q.wait_for_selector('[data-a="rcheck"]')
                 if what == 'vergleich':
                     act(q, 'rcheck')
@@ -352,7 +359,7 @@ with sync_playwright() as pw:
                 if what == 'firewall':
                     act(q, 'rcancel')
                     q.wait_for_selector('[data-a="rcheck"]')
-                    act(q, 'go', 'fw')
+                    nav(q, 'fw')
                     act(q, 'open', A.id)
                 q.wait_for_timeout(150)
                 over = q.evaluate(OVER)

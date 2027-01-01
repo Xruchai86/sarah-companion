@@ -44,7 +44,7 @@ def test_every_variable_of_the_template_is_read_by_the_app_and_the_required_ones
     t = template()
     variables = {c.get('Target'): c for c in t.findall('Config') if c.get('Type') == 'Variable'}
     src = read('app', 'main.py') + read('app', '__main__.py') + read('app', 'analyzer.py')
-    used = set(re.findall(r"env(?:\.get\(|\[)'([A-Z_]+)'", src)) | {'PORT'}
+    used = set(re.findall(r"env(?:\.get\(|\[)'([A-Z0-9_]+)'", src)) | {'PORT'}
     used |= set(re.findall(r"env\.get\('([A-Z_]+)'", read('app', 'analyzer.py')))
     used |= set(re.findall(r'environ\.get\("([A-Z_]+)"', read('app', 'tls.py')))
     assert set(variables) <= used, 'the template offers a setting the app ignores: %s' % (set(variables) - used)
@@ -122,6 +122,8 @@ def test_the_pinned_versions_fit_together():
     bad = []
     for name in pins:
         try:
+            if md.version(name) != pins[name]:
+                continue                       # another version is installed here: what that one requires says nothing about the pinned one
             reqs = md.requires(name) or []
         except md.PackageNotFoundError:
             continue
@@ -130,3 +132,17 @@ def test_the_pinned_versions_fit_together():
             if n in pins and (r.marker is None or r.marker.evaluate({'extra': ''})) and not r.specifier.contains(pins[n], prereleases=True):
                 bad.append('%s needs %s%s, pinned %s' % (name, n, r.specifier, pins[n]))
     assert not bad, bad
+
+
+def test_the_pages_do_not_share_names_for_their_buttons():
+    """zentrale.js puts the actions of all parts into one object: a name used twice would silently switch off the older one"""
+    import glob, re
+    seen = {}
+    for f in sorted(glob.glob(os.path.join(ROOT, 'app/static/zentrale*.js'))):
+        with open(f, encoding='utf-8') as x:
+            s = x.read()
+        for n in set(re.findall(r'data-a="(\w+)"', s)) | set(re.findall(r"\bb\('(\w+)'", s)):
+            if re.search(r'(?m)(?:^\s+(?:async )?|[{,;] )%s(?:: (?:async )?(?:\(\w*\)|\w+) =>|: \w+,|\([\w, ]*\) \{)' % n, s):
+                seen.setdefault(n, []).append(os.path.basename(f))
+    twice = {n: f for n, f in seen.items() if len(f) > 1}
+    assert len(seen) > 60 and not twice, twice

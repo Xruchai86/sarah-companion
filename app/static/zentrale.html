@@ -5,17 +5,46 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1c2b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SC Manager">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/icon-192.png">
-<title>Zentrale · SC Manager</title>
+<title>SC Manager</title>
 <link rel="stylesheet" href="/zentrale.css">
+<link rel="stylesheet" href="/zentrale-kern.css">
 </head>
 <body class="deck" data-look="passage">
-<header id="head"><canvas id="band" aria-hidden="true"></canvas><div id="htop"><div id="ht"><p id="brand">SC Manager</p><h1 id="title"></h1><p id="sub"></p></div><div id="looks" role="group" aria-label="Design"><button data-l="passage">Passage</button><button data-l="wasserlinie">Wasserlinie</button><button data-l="signal">Signal</button></div></div></header>
+<header id="head"><canvas id="band" aria-hidden="true"></canvas><div id="htop"><div id="ht"><p id="brand">SC Manager</p><h1 id="title"></h1><p id="sub"></p></div><button id="gear" data-a="grp" data-v="sys" aria-label="System" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/><path d="M19.2 14.6l1.8 1.4-2 3.4-2.1-.8a7.6 7.6 0 0 1-2.4 1.4L14.1 22h-4.2l-.4-2a7.6 7.6 0 0 1-2.4-1.4l-2.1.8-2-3.4 1.8-1.4a7.5 7.5 0 0 1 0-2.8L3 10.4 5 7l2.1.8a7.6 7.6 0 0 1 2.4-1.4l.4-2h4.2l.4 2a7.6 7.6 0 0 1 2.4 1.4L19 7l2 3.4-1.8 1.4a7.5 7.5 0 0 1 0 2.8z"/></svg></button><div id="looks" role="group" aria-label="Design"><button data-l="passage">Passage</button><button data-l="wasserlinie">Wasserlinie</button><button data-l="signal">Signal</button></div></div></header>
+<div id="here"></div>
 <div id="wrap"><nav id="nav" aria-label="Bereiche"></nav><main id="main"></main></div>
 <div id="shade" hidden></div><aside id="drawer" hidden role="dialog" aria-modal="true" aria-label="Firewall" tabindex="-1"></aside>
+<div id="layer"></div>
 <div id="toast" role="status"></div>
-<noscript><p>Die Zentrale braucht JavaScript.</p></noscript>
+<noscript><p>SC Manager braucht JavaScript.</p></noscript>
+<script src="/sarah.js"></script>
+<script src="/app.js"></script>
+<script src="/zentrale-nutzer.js"></script>
+<script src="/zentrale-cert.js"></script>
+<script src="/zentrale-wege.js"></script>
+<script src="/zentrale-sarah.js"></script>
+<script src="/zentrale-sicherung.js"></script>
+<script src="/zentrale-kern.js"></script>
 <script src="/zentrale-listen.js"></script>
+<script src="/zentrale-regeln.js"></script>
+<script src="/zentrale-main.js"></script>
+<script src="/zentrale-einzeln.js"></script>
+<script src="/zentrale-bereiche-opn.js"></script>
+<script src="/zentrale-bereiche-opn2.js"></script>
+<script src="/zentrale-bereiche-deck.js"></script>
+<script src="/zentrale-filter.js"></script>
+<script src="/zentrale-anzeige.js"></script>
+<script src="/zentrale-netz.js"></script>
+<script src="/zentrale-wg.js"></script>
+<script src="/zentrale-tunnel.js"></script>
+<script src="/zentrale-bereiche.js"></script>
 <script src="/zentrale-stand.js"></script>
 <script src="/zentrale.js"></script>
 </body>

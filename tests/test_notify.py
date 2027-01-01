@@ -185,7 +185,7 @@ def test_weekly_report_is_announced_once():
     week = {'t': NOW, 'from': NOW - 7 * 86400, 'lines': [['Vorfälle', '1 Vorfälle, 2 Beobachtungen: kamera-hof'], ['Neue Geräte', '3']]}
     seen = baseline()
     notes, seen2 = decide(seen, st(week=week), None, P, NOW + 60)
-    assert kinds(notes) == ['weekly'] and notes[0]['tab'] == 'more' and 'kamera-hof; Neue Geräte: 3' in notes[0]['body']
+    assert kinds(notes) == ['weekly'] and notes[0]['tab'] == 'core' and 'kamera-hof; Neue Geräte: 3' in notes[0]['body']
     assert decide(seen2, st(week=week), None, P, NOW + 120)[0] == [], 'the same report is never announced twice'
     off = copy.deepcopy(P); off['events']['weekly'] = False
     assert decide(seen, st(week=week), None, off, NOW + 60)[0] == []

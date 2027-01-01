@@ -1,0 +1,398 @@
+/* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
+/* The menu, the first page with the sphere, and the views of S.A.R.A.H. (app.js) in the three looks of zentrale.css. #main.sv: such a view is shown. */
+
+/* ------------------------------------------------------------ menu */
+svg { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#nav .t { gap: 12px }
+.deck #nav .t::before { display: none }
+#nav .t b { margin-left: auto }
+@media (min-width: 900px) { body #nav .t[aria-current=true], body[data-look] #nav .t[aria-current=true] { background: none; border-left-color: transparent } }
+.deck { min-height: 100vh }
+.subs { padding: 2px 0 8px }
+#nav .s { display: flex; align-items: center; width: 100%; min-height: 40px; padding: 4px 16px 4px 50px; font-size: 15px; color: var(--i2); border-left: 4px solid transparent }
+#nav .s:hover { background: var(--p2) }
+#nav .s b { margin-left: auto; font-size: 13px }
+#nav .s[aria-current] { color: var(--ink) }
+.deck #nav .s { border: 0; border-radius: var(--rb); padding: 4px 12px 4px 46px }
+[data-look=signal] #nav .s[aria-current] { color: #0a0a0a }
+#gear, #here { display: none }
+#htop { position: relative }
+
+@media (max-width: 899px) {
+  body { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) }
+  #looks { display: none }
+  #gear { display: grid; place-items: center; position: absolute; right: 12px; top: calc(10px + env(safe-area-inset-top, 0px)); width: 48px; height: 48px }
+  .deck #gear { border-radius: var(--rb); background: #0a1c2dd9; border: 1px solid #a9e4ff38 }
+  .deck #gear[aria-current=true] { background: #fff; color: #0b3049 }
+  [data-look=signal] #gear { background: #0a0a0a; color: #ffe600 }
+  .deck #htop { height: 132px; padding-top: calc(10px + env(safe-area-inset-top, 0px)) }
+  [data-look=signal] #htop { height: 150px }
+  .deck::before { height: 220px }
+  #nav, .deck #nav { display: flex; flex-wrap: nowrap; position: fixed; z-index: 19; inset: auto 0 0; top: auto; margin: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); height: auto; border: 0; border-radius: 0; border-top: 1px solid var(--line); background: var(--p); overflow: visible }
+  [data-look=signal] #nav { border-top: 3px solid #0a0a0a }
+  #nav .t, .deck #nav .t { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 58px; padding: 4px 0; font-size: 13px; font-weight: 600; position: relative; color: var(--i2); white-space: nowrap; border: 0 }
+  #nav .g-sys, .subs { display: none }
+  #nav .t[aria-current], .deck #nav .t[aria-current] { color: var(--ink); background: var(--p2) }
+  [data-look=signal] #nav .t[aria-current] { background: #ffe600; color: #0a0a0a }
+  #nav .t b { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; min-width: 20px; font-size: 13px; line-height: 20px }
+  #here:not(:empty) { display: block; padding: 0 10px 10px }
+  #hereb { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0 16px; font-weight: 600; background: var(--p); border: 1px solid var(--line) }
+  [data-look=signal] #here { padding-top: 10px }
+  [data-look=signal] #hereb { border: 2px solid #0a0a0a }
+  .deck #hereb { border-radius: var(--rb) }
+  #hereb[aria-expanded=true] svg { transform: rotate(180deg) }
+  .pgs { position: fixed; z-index: 21; left: 10px; right: 10px; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); padding: 6px; background: var(--p); border: 1px solid var(--line) }
+  .deck .pgs { border-radius: var(--r) }
+  [data-look=signal] .pgs { border: 3px solid #0a0a0a }
+  .pgs button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 54px; padding: 0 16px; font-weight: 600; font-size: 17px }
+  .pgs [aria-current] { background: var(--p2) }
+  .deck .pgs button { border-radius: var(--rb) }
+  [data-look=signal] .pgs [aria-current] { background: #ffe600 }
+  .pgs b { min-width: 24px; text-align: center; background: var(--acc); color: var(--on); border-radius: 12px; font-size: 14px }
+  #shade.pg { z-index: 18 }
+  #toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)) }
+}
+
+/* ------------------------------------------------------------ the first page */
+.core-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start }
+.core-stage { position: sticky; top: 18px; width: min(100%, 620px); margin: 0 auto; aspect-ratio: 1 }
+.core-stage canvas { width: 100%; height: 100%; display: block }
+.hud { position: absolute; inset: auto 0 4px; text-align: center; pointer-events: none; font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace }
+.hud b { display: block; font-size: 24px; line-height: 1.1; letter-spacing: .24em; text-indent: .24em; text-transform: uppercase; text-shadow: 0 0 18px currentColor }
+.hud small { margin-top: 6px; font: inherit; font-size: 13px; letter-spacing: .1em; color: #a9c3d6; text-transform: uppercase }
+.hud.calm b { color: #5fe6ff } .hud.watch b { color: #ffc861 } .hud.alert b { color: #ff7f8c } .hud.think b { color: #c4a5ff } .hud.act b { color: #ff8be3 } .hud.off b { color: #b4c4d1 }
+/* the sphere is light on dark: in the bright look it gets a stage of its own */
+[data-look=signal] .core-stage { background: #0a0a0a; width: 100%; max-width: 620px }
+[data-look=signal] .hud { bottom: 16px }
+.fl { margin: 6px 0 0 }
+.fl .tr { grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; padding: 6px 0 }
+.fl .tr:first-child { border-top: 0 }
+.fl + .tools, .card .fl ~ .tools { margin: 10px 0 0 }
+.fl ~ .le { min-height: 62px }
+.dc { margin-top: 22px }
+.dc .tools { margin: 12px 0 0 }
+
+/* ------------------------------------------------------------ the pieces of the views */
+.sv .card, .sv .banner { margin: 0 0 14px }
+.sv .card { padding: 16px 18px }
+.sv .card h3, .veil h3 { font: var(--hw) 19px/1.25 var(--h); margin: 0 0 8px }
+[data-look=signal] .sv .card h3 { font-size: 23px }
+.sv .card p { margin: 0 0 8px }
+.sv .card .tools { margin-bottom: 0 }
+:is(.sv, .veil) .muted { color: var(--i2) }
+:is(.sv, .veil) .tiny, .sv .when { font-size: 14px; color: var(--i2) }
+:is(.sv, .veil) .mono, pre.fp { font-family: ui-monospace, Consolas, monospace }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.row.sp { justify-content: space-between }
+.sv .chip, .veil .chip { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; --c: var(--i2) }
+/* zentrale.css has chips of its own, dark on a bright ground: here the ground is the card */
+body :is(.sv, .veil) .chip { color: var(--ink) }
+.chip.ok { --c: var(--ok) } .chip.warn { --c: var(--warn) } .chip.bad { --c: var(--bad) } .chip:is(.cy, .vi) { --c: var(--pen) }
+:is(.sv, .veil) .chip:not(button)::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none }
+.sv button.chip, .veil button.chip { min-height: 40px; padding: 0 12px; background: var(--p2) }
+.deck button.chip { border-radius: var(--rb) }
+.sv .chip + .chip { margin-left: 12px }
+:is(.sv, .veil) .chip.bad, .sv .card.bad { color: var(--ink)!important }
+.sv .card.bad { border-color: var(--bad) }
+.sv .card > :last-child { margin-bottom: 0 }
+.btn.pri { background: var(--acc)!important; color: var(--on) }
+.sv .btn.bad, .veil .btn.bad { color: var(--ink)!important; box-shadow: inset 0 0 0 2px var(--bad) }
+.veil #shOk.bad { background: var(--bad); color: #160409!important }
+[data-look=signal] .veil #shOk.bad { color: #fff!important }
+.btn[disabled] { opacity: .5; pointer-events: none }
+a.btn { display: inline-flex; align-items: center; color: inherit; text-decoration: none }
+.sv .btn { text-align: center }
+.sv .seg { display: inline-flex; max-width: 100% }
+.sv .seg .on { background: var(--acc); color: var(--on) }
+:is(.sv, .veil) :is(select, input[type=text], input[type=search], input[type=time], input[type=password]) { min-height: 46px; width: 100%; background: var(--p2); border: 1px solid var(--line); padding: 0 11px; font: inherit; color: inherit }
+.deck :is(.sv, .veil) :is(select, input) { border-radius: var(--rb); background-color: #0003; border-color: #a9e4ff40 }
+.deck select option { background: var(--p); color: var(--ink) }
+[data-look=signal] :is(.sv, .veil) :is(select, input) { background: #fff; border-width: 2px }
+.sw { position: relative; flex: none; width: 54px; height: 32px }
+.sw input { position: absolute; inset: 0; opacity: 0; width: 100%!important; height: 100%; min-height: 0!important; margin: 0; cursor: pointer; z-index: 1 }
+.sw i { position: absolute; inset: 0; border: 2px solid var(--i2); border-radius: 16px }
+.sw i::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--i2) }
+.sw input:checked + i { background: var(--acc); border-color: var(--acc) }
+.sw input:checked + i::after { left: 26px; background: var(--on) }
+.sw input:focus-visible + i { outline: 3px solid var(--acc); outline-offset: 2px }
+.sv .set { display: flex; align-items: center; justify-content: space-between; gap: 14px; max-width: none; padding: 12px 0; border-top: 1px solid var(--line) }
+.sv .set small { font-size: 14px }
+.sv .item { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.sv .item:first-child { border-top: 0 }
+.facts div { display: grid; grid-template-columns: minmax(120px, 190px) minmax(0, 1fr); gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.facts div:first-child { border-top: 0 }
+.facts b { font-weight: 400; color: var(--i2) }
+.facts span { font-weight: 600 }
+.lage-text { font-size: 17px; line-height: 1.5; margin: 10px 0!important }
+.sv details { margin: 10px 0 0 }
+summary { cursor: pointer; font-weight: 600; min-height: 40px; padding: 8px 0; font-size: 15px!important; color: var(--ink)!important }
+.warnline { color: var(--warn); font-size: 15px; margin: 6px 0 }
+.banner { background: var(--p2); border-left: 4px solid var(--warn); padding: 12px 16px }
+.banner.bad { border-color: var(--bad); color: var(--ink)!important }
+.banner .btn { margin-top: 10px }
+.prop b { display: block; margin-bottom: 4px }
+.prop .why { color: var(--i2); font-size: 15px; margin-bottom: 10px }
+.pulse { display: flex; gap: 6px; align-items: flex-end; height: 48px }
+.pulse button { flex: 1; background: var(--ok); height: 40%; border-radius: 3px }
+.pulse .watch { background: var(--warn); height: 70% } .pulse .alert { background: var(--bad); height: 100% } .pulse .fail { background: var(--i2); height: 25% }
+.plan { padding: 10px 14px; background: var(--p2) }
+.deck .plan, .deck .banner { border-radius: 10px }
+.sv .danger { padding: 16px 18px; margin-top: 18px; border: 2px solid var(--bad) }
+.deck .danger { border-radius: calc(var(--r) - 4px) }
+.lbl { font-weight: 600 }
+.lbl[style] { color: var(--ink)!important; font-size: 18px }
+pre.fp { font-size: 13px; white-space: pre-wrap; word-break: break-all; color: var(--i2); margin: 8px 0 }
+.sv > .row, .sv .mon-head { margin-bottom: 14px }
+
+/* ------------------------------------------------------------ questions before something is done */
+.veil { position: fixed; inset: 0; z-index: 25; background: #04101bb8; display: flex; align-items: center; justify-content: center; padding: 14px }
+.sheet { width: min(100%, 560px); max-height: 88vh; overflow: auto; background: var(--p); border: 1px solid var(--line); padding: 22px 24px }
+.deck .sheet { border-radius: var(--r) }
+[data-look=signal] .sheet { border: 3px solid #0a0a0a }
+.sheet h2 { font-size: 24px; margin-bottom: 10px }
+.sheet p { margin: 0 0 10px }
+.sheet > .row { margin-top: 18px; justify-content: flex-end }
+@media (max-width: 899px) { .veil { align-items: flex-end; padding: 10px } .sheet > .row .btn { flex: 1; text-align: center } }
+
+/* ------------------------------------------------------------ logs */
+.mon-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.mon-head input[type=search] { flex: 1; min-width: 220px }
+#monLive.on { background: var(--acc)!important; color: var(--on) }
+.hist { display: flex; align-items: flex-end; gap: 2px; height: 90px; margin-top: 12px }
+.hist i { flex: 1; min-width: 2px; background: var(--pen) }
+.tops { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 14px }
+.tb { display: grid; grid-template-columns: minmax(0, 1fr) 60px auto; gap: 10px; align-items: center; min-height: 40px; cursor: pointer; font-size: 15px }
+.tb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tb i { height: 6px; background: var(--pen) }
+.tb b { text-align: right; min-width: 44px }
+.tb:hover span, .lv:hover { text-decoration: underline }
+.sv .logs { overflow-x: auto; padding: 8px 12px }
+.lt { width: 100%; border-collapse: collapse; font-size: 15px }
+.lt th { text-align: left; font-weight: 600; font-size: 14px; color: var(--i2); padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap }
+.lt td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere }
+.lt td[data-c=t] { white-space: nowrap }
+.lv { min-height: 32px; font: inherit }
+.lt .subsrc { display: none; font-size: 13px; color: var(--i2) }
+pre.raw { max-height: 50vh; overflow: auto }
+
+@media (max-width: 899px) {
+  .core-wrap { display: block }
+  .core-stage { position: relative; top: 0; width: min(100%, 440px); margin-bottom: 14px }
+  [data-page=core] .deck main { padding-top: 0 }
+  .hud b { font-size: 21px }
+  .sv .card { padding: 14px }
+  .facts div { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); gap: 10px }
+  .sv .seg button { padding: 0 10px }
+  .mon-head input[type=search] { min-width: 130px }
+  .mon-head .seg { width: 100%; flex-wrap: nowrap }
+  .mon-head .seg button { padding: 0 2px; font-size: 14px }
+  .sv .set { flex-wrap: wrap }
+  .sv .set > span:first-child { flex: 1 1 60% }
+}
+
+/* ============================================================ Feinschliff nach „unslop" von Damir Sokolovsky (@heydamir), CC BY 4.0 */
+/* Fehler in 1.17.0: .chip der Listen (zentrale.css) gab allen Marken die Schriftfarbe --on, dunkel auf dunkel und gelb auf weiß */
+body :is(.sv, .veil) .chip:not(button) { color: var(--ink); min-height: 0; font-size: 15px }
+small, .small { font-size: 14px } #nav .s b, .hud small { font-size: 14px }
+/* die Kugel: Wort darunter statt darauf, in der Schrift der Ansicht */
+.core-stage { aspect-ratio: 1 / 1.1 } .core-stage canvas { height: calc(100% - 74px) }
+.hud, [data-look=signal] .hud { bottom: 8px; font-family: var(--h) }
+.hud b { font-size: 28px; font-weight: var(--hw); letter-spacing: 0; text-indent: 0; text-transform: none; text-shadow: none }
+.hud small { margin-top: 4px; font: 400 15px/1.3 var(--f); letter-spacing: 0; text-transform: none; color: var(--i2) }
+[data-look=signal] .hud { bottom: 14px } [data-look=signal] .hud b { font-size: 34px } [data-look=signal] .hud small { color: #e9e6d2 } [data-look=signal] .hud.calm b, [data-look=signal] .hud.watch b { color: #ffe600 }
+[data-look=wasserlinie] .hud.calm b { color: #a8f0d8 }
+/* Kopf: ruhiger Grund hinter der Schrift */
+@media (max-width: 899px) { .deck #htop { background: linear-gradient(#0000 10%, #0d1c2bd9 78%) } [data-look=wasserlinie] #htop { background: linear-gradient(#0000 10%, #0f3e56d9 78%) }
+  .deck #sub { font-size: 16px; margin-top: 4px } [data-look=signal] .tbl .tr { padding: 12px 14px } }
+/* Vorfälle: drei Zahlen nebeneinander statt einer halb leeren Tabelle */
+[data-page=incidents] #main .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 24px; max-width: 720px; margin: 20px 0 24px }
+[data-page=incidents] #main .facts div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px; padding: 0; border: 0 } [data-page=incidents] #main .facts b { font-size: 15px } [data-page=incidents] #main .facts span { font: var(--hw) 28px/1.1 var(--h) }
+/* sehr breiter Monitor: die ganze Breite nutzen statt der linken Hälfte */
+@media (min-width: 1900px) { :is(.deck, body) #wrap, :is(.deck, body) main { max-width: none !important } .core-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) } .core-stage { width: min(100%, 860px) } .core-side { columns: 2; column-gap: 20px } .core-side > * { break-inside: avoid } }
+/* Karten einer Seite: gleich breit, der Inhalt behält eine lesbare Zeile */
+#main .card.set { max-width: none } #main .card.set > * { max-width: 860px } #main .card.set.wide > * { max-width: 1080px } #main .card.set > :is(input, .fld) { max-width: 620px }
+.seg button:hover { text-decoration: none } .lv:hover { text-decoration: none }
+/* Kategorie über ihren Regeln: eine Zeile, mit Strich darunter */
+#main .lh:has(> h4) + * { margin-top: 0 } #main .lh:has(> h4) { align-items: center; margin: 18px 0 0; padding-bottom: 6px } #main .lh > h4 { margin: 0; font-size: 16px }
+@media (max-width: 899px) {
+  /* Handy: Knöpfe einer Zeile so breit wie ihr Wort, rechts am Rand */
+  #main .rr .tools { flex: 1; justify-content: flex-end } #main .rr .tools .btn:last-child { flex: 0 0 auto }
+  #main .sg button { flex: 0 1 auto; width: auto }
+}
+/* Verweise im Text in der Farbe der Ansicht; Luft zwischen Text und Knöpfen */
+#main p a:not(.btn), #main li a:not(.btn) { color: inherit; text-decoration: underline; text-underline-offset: 3px }
+#main .card > p + .tools { margin-top: 12px } .hist:empty { display: none }
+@media (min-width: 1900px) {
+  /* Listen zu zweit nebeneinander, Einstellungen nicht über die ganze Breite: Schalter bleiben bei ihrem Wort */
+  :has(> .ls) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start } :has(> .ls) > :not(.ls) { grid-column: 1 / -1 } :has(> .ls) > .card { margin: 0 }
+  :is([data-page=note], [data-page=link], [data-page=ai], [data-page=cert], [data-page=users], [data-page=mine], [data-page=look], [data-page=what]) #main > * { max-width: 1400px !important }
+}
+/* the address #main is also the id of the page: do not scroll the head away */
+#main { scroll-margin-top: 100vh }
+
+/* ------------------------------------------------------------ the pages of the areas: list, sheet, form, look (zentrale-bereiche.js, zentrale-anzeige.js) */
+.sec { display: block; margin: 10px 12px 2px 46px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--i2) }
+.pgs .sec { margin: 8px 0 0; padding: 10px 16px 4px; grid-column: 1 / -1 }
+[data-page^=a_] #main .lh { align-items: center; min-height: 40px; flex-wrap: nowrap } [data-page^=a_] #main .lh h3 { margin: 0; flex: 1 }
+/* one line of a list: what it is called, its values, its buttons */
+.ln { display: block } .rv { display: block } .rv i { font-style: normal; font-weight: 400!important; color: var(--i2) } .rr .rv { color: var(--ink) } .rv .no { display: none }
+.rv span:not(.no) ~ span:not(.no)::before { content: " · "; white-space: pre; color: var(--i2) }
+.lc { display: none }
+[data-page^=a_] #main .rr .btn { background: none } .deck[data-page^=a_] #main .rr .btn { box-shadow: inset 0 0 0 1px var(--line) } [data-page^=a_] #main .rr .btn:hover { background: var(--p2) }
+[data-page^=a_] #main .rr .btn.main { background: var(--acc); color: var(--on); box-shadow: none }
+/* ways of their own: a field as wide as what goes in */
+[data-page^=a_] #main .card:not(.rf) > :is(.fld, .opt, .mc) { max-width: 720px }
+/* a value stands next to its name, not at the other end of the page */
+[data-page^=a_] #main .card > .kv, .and .kv { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 20px } [data-page^=a_] #main .card > .kv > :is(span, b), .and .kv > :is(span, b) { max-width: none; margin: 0; text-align: left }
+[data-page^=a_] #main .card > .kv > b, .and .kv > b { font-weight: 500 }
+@media (min-width: 900px) {
+  .anf .fld { flex-basis: 150px } .ant .num { white-space: nowrap }
+  /* all areas: three beside each other, the whole field opens */
+  .les.ar { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0 24px }
+  [data-page^=a_] #main .card > .kv, .and .kv { max-width: 900px; grid-template-columns: minmax(0, 340px) minmax(0, 1fr) }
+}
+.les.ar .le { position: relative; align-items: flex-start } .les.ar .le:hover { background: var(--p2) }
+.les.ar .btn { position: static; min-height: 0; width: 22px; padding: 0; overflow: hidden; background: none; border: 0; box-shadow: none; color: var(--i2); text-indent: 60px; white-space: nowrap } .les.ar .btn::before { content: "›"; display: block; text-indent: 0; color: var(--i2); font-size: 22px; line-height: 22px; text-align: center }
+.les.ar .btn::after { content: ""; position: absolute; inset: 0 } .les.ar .btn:focus-visible { outline: 0 } .les.ar .btn:focus-visible::after { outline: 2px solid var(--acc); outline-offset: -2px }
+@media (min-width: 1200px) {
+  /* room enough: the same value of every line below each other */
+  .les.co { display: grid; grid-template-columns: minmax(150px, auto) repeat(var(--n), minmax(0, auto)) max-content; column-gap: 20px }
+  .les.co > :is(.lc, .le) { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center }
+  .lc { padding: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--i2); align-items: end!important }
+  .les.co .le > span:first-child { display: grid; grid-template-columns: subgrid; grid-column: 1 / -2; align-items: center }
+  .les.co .ln { overflow-wrap: anywhere } .les.co .rv { display: contents } .les.co .rv > span { font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+  .les.co .rv i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+  .les.co .rv span::before { content: none!important } .les.co .rv .no { display: block } .les.co .rv .no::before { content: "–"!important; color: var(--i2) }
+  .les.co .le small:not(.rv) { grid-column: 1 / -1 } .les.co .le .tools { margin: 0; flex-wrap: nowrap; justify-content: flex-end }
+  /* forms: two fields beside each other */
+  [data-page^=a_] #main .card.rf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; max-width: 1240px; align-items: start } [data-page^=a_] #main .card.rf > :not(.fld) { grid-column: 1 / -1 } [data-page^=a_] #main .card.rf > .fld { max-width: none; width: 100% }
+}
+@media (max-width: 899px) {
+  [data-page^=a_] #main .card > .kv, .and .kv { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  [data-page^=a_] #main .co .rr:has(> .tools > .btn:only-child) > span:first-child { flex: 1 1 0 } [data-page^=a_] #main .co .rr > .tools:has(> .btn:only-child) { flex: none }
+  [data-page^=a_] #main .rr .btn { min-height: 40px; padding: 6px 14px }
+  /* phone: a line of a look is a small block, two values beside each other */
+  .anf .fld { flex: 1 1 calc(50% - 7px) } .anf .fld:has(> input):only-of-type { flex-basis: 100% }
+  .ant tr:not(.ano) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; padding: 12px 0 }
+  .ant tr:not(.ano) td, .ant tr:not(.ano) td:last-child:not([colspan]) { display: block; padding: 0; min-width: 0; overflow-wrap: anywhere } .ant tr:not(.ano) td::before { margin-right: 6px } .ant tr:not(.ano) td > span { display: inline }
+  .ant tr:not(.ano) td:last-child:not([colspan]) { grid-column: 1 / -1 } .ant td:last-child .btn { width: 100%; background: none; box-shadow: inset 0 0 0 1px var(--line); min-height: 40px; padding: 6px }
+}
+/* many buttons to a line: below the values instead of pressing them together */
+@media (min-width: 1200px) { .les.co .le:has(.tools > .btn:nth-child(4)) > span:first-child { grid-column: 1 / -1 } .les.co .le > .tools:has(> .btn:nth-child(4)) { grid-column: 1 / -1; justify-content: flex-start } }
+/* a long table scrolls in its own frame, never the page */
+.ant { position: relative } @media (min-width: 900px) { .ant:has(th:nth-child(10)) :is(td, th) { padding-right: 9px } }
+/* phone: long names of pages take two lines instead of pushing the page wider */
+@media (max-width: 899px) { [data-page^=a_] #ht { max-width: calc(100% - 52px) } [data-page^=a_] #title { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; font-size: min(27px, 6.8vw) } [data-look=signal][data-page^=a_] #title { font-size: min(32px, 8vw); width: fit-content } }
+/* the figures of equal width in Wasserlinie are very wide: eleven columns would not fit */
+[data-look=wasserlinie] .ant table { font-variant-numeric: normal } @media (min-width: 900px) and (max-width: 1600px) { [data-look=wasserlinie] .ant:has(th:nth-child(10)) table { font-size: 13px } }
+/* phone: several buttons for a whole firewall stand below its name */
+@media (max-width: 899px) { [data-page^=a_] #main .card > .le:has(> .tools > .btn + .btn) { flex-wrap: wrap } [data-page^=a_] #main .card > .le:has(> .tools > .btn + .btn) > span { flex: 1 1 100% } [data-page^=a_] #main .card > .le > .tools { flex-wrap: wrap; flex-shrink: 1 } }
+
+/* ------------------------------------------------------------ the logs: live (zentrale-filter.js, zentrale-anzeige.js) and the archive (app.js) */
+/* which firewalls: on is the normal case, so it stays quiet, and the one left out steps back */
+:is([data-page^=a_l_] #main, #monChips) .mc button { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 36px; padding: 4px 14px 4px 12px; font-size: 14px; background: var(--p2); color: var(--ink); border: 1px solid transparent }
+:is([data-page^=a_l_] #main, #monChips) .mc button b { font-weight: 600 } :is([data-page^=a_l_] #main, #monChips) .mc button small { font-size: 13px; color: var(--i2) }
+:is([data-page^=a_l_] #main, #monChips) .mc button::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--pen); box-shadow: inset 0 0 0 1.5px var(--pen) }
+:is([data-page^=a_l_] #main, #monChips) .mc [aria-pressed=false] { background: none; color: var(--i2); border-color: var(--line) } :is([data-page^=a_l_] #main, #monChips) .mc [aria-pressed=false]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--i2) }
+[data-look=signal] :is([data-page^=a_l_] #main, #monChips, #main) .mc button { border-color: transparent }
+[data-look=signal][data-page^=a_l_] #main .mc [aria-pressed=false], [data-look=signal] #monChips .mc [aria-pressed=false] { border-color: #8a8674 }
+#monChips .mc { margin-top: 12px }
+/* doing something with the filters is not a filter */
+#main .fr .flt:is([data-a=fkeep], [data-a=fnone], [data-act=mon-clear]) { background: none; color: var(--i2); padding-inline: 8px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px } #main .fr .flt:is([data-a=fkeep], [data-a=fnone], [data-act=mon-clear]):hover { color: var(--ink); text-decoration-color: currentColor }
+.fr .flt small { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums } .fe .fq { flex-basis: 260px } .fe .fq input { flex-basis: 150px }
+/* how many, and when: the colour is for what was stopped */
+.fs { margin-top: 16px } .fh { fill: color-mix(in srgb, var(--i2) 42%, transparent) } .hist i { max-width: 48px }
+[data-look=signal] .fv { text-decoration-color: #b9b5a2 } [data-look=signal] .fv:hover { text-decoration-color: currentColor } [data-look=signal] #main .fr .flt { text-decoration-color: #8a8674 }
+/* the table */
+.ant td.c-act > span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: color-mix(in srgb, var(--i2) 45%, transparent) }
+.ant td.c-act.bad > span::before { background: var(--bad) } .ant td.c-act.warn > span::before { background: var(--warn) } .ant td.c-act:is(.bad, .warn) { font-weight: 600 } .ant td.c-act.none > span::before { content: none }
+[data-page^=a_l_] #main .ant tr:not(.ano) .btn { background: none; border-color: transparent; color: var(--i2); font-weight: 500 } [data-page^=a_l_] #main .ant tr:not(.ano) .btn:is(:hover, [aria-expanded=true]) { background: var(--p2); color: var(--ink) }
+.ant + .tools { margin-top: 14px }
+@media (min-width: 900px) {
+  [data-page^=a_l_] #main > .mc, [data-page^=a_l_] #main > .mc + .tools { display: inline-flex; margin: 0 14px 0 0; vertical-align: middle }
+  [data-page^=a_l_] .ant:has(th:nth-child(10)) th { white-space: normal; vertical-align: bottom }
+}
+@media (min-width: 900px) and (max-width: 1600px) { [data-page^=a_l_] .ant:has(th:nth-child(10)) table { font-size: 13px } }
+/* one entry: two columns of facts, filtering by one of them is a quiet word behind it */
+[data-page^=a_l_] .and { max-width: 1240px; padding: 2px 0 10px } .ant .fb { margin-left: 12px }
+[data-page^=a_l_] .and .kv { align-items: baseline } :is([data-page^=a_l_] #main .fb .btn, .veil .facts button.chip) { min-height: 28px; padding: 2px 4px; background: none; border: 0; box-shadow: none; color: var(--i2); font-size: 13px; font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--i2) 45%, transparent); text-underline-offset: 3px }
+:is([data-page^=a_l_] #main .fb .btn, .veil .facts button.chip):hover { color: var(--ink); text-decoration-color: currentColor } .veil .facts button.chip { margin-left: 6px }
+@media (min-width: 1100px) { [data-page^=a_l_] .and { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px } [data-page^=a_l_] .and > :not(.kv) { grid-column: 1 / -1 } [data-page^=a_l_] .and .kv { max-width: none; grid-template-columns: 150px minmax(0, 1fr) } }
+/* the archive: the lists stand close below each other however long they are */
+.tops { display: block; columns: 270px; column-gap: 14px; margin-bottom: 14px } .tops > .card { break-inside: avoid; margin-top: 0; margin-bottom: 14px }
+.lt td[data-c=fw] { white-space: nowrap } .lt td:is([data-c=src], [data-c=dst], [data-c=dport], [data-c=action], [data-c=sev]) { overflow-wrap: break-word }
+.lt td:last-child { text-align: right } .lt td:last-child .btn { min-height: 32px; min-width: 36px; padding: 2px 8px; font-size: 18px; line-height: 1; background: none; border-color: transparent; box-shadow: none; color: var(--i2) } .lt td:last-child .btn:hover { background: var(--p2); color: var(--ink) }
+@media (max-width: 899px) {
+  :is([data-page^=a_l_] #main, #monChips) .mc button { min-height: 40px }
+  /* an entry on the phone: who and when, where to, then the rest in one flow. Addresses only where there is no name; "Mehr" has them all */
+  [data-page^=a_l_] .ant tr:not(.ano) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 10px 0 }
+  [data-page^=a_l_] .ant tr:not(.ano) td:not(.c-rule, .c-port, .c-src, .c-dst, .c-cat)::before { content: none } [data-page^=a_l_] .ant tr:not(.ano) td.none { display: none }
+  [data-page^=a_l_] .ant tr:not(.ano) td { color: var(--i2) } [data-page^=a_l_] .ant tr:not(.ano) td:is(.c-name, .c-user, .c-host, .c-what, .c-act) { color: var(--ink) }
+  [data-page^=a_l_] .ant td:is(.c-name, .c-user) { order: -4; flex: 1 1 50%; font-size: 15px; font-weight: 600 } [data-page^=a_l_] .ant td.c-t { order: -3; margin-left: auto } [data-page^=a_l_] .ant td:is(.c-host, .c-what, .c-file) { order: -2; flex: 1 1 calc(100% - 116px) } [data-page^=a_l_] .ant td.c-act { order: -1 }
+  [data-page^=a_l_] .ant td.c-user ~ td.c-name { flex: none; order: 0; font-size: inherit; font-weight: inherit }
+  [data-page^=a_l_] .ant tr:has(.c-name:not(.none)) .c-src, [data-page^=a_l_] .ant tr:has(.c-host:not(.none)) .c-dst { display: none }
+  [data-page^=a_l_] .ant td.c-why { flex: 1 1 calc(100% - 64px) }
+  [data-page^=a_l_] .ant tr:not(.ano) td:last-child:not([colspan]) { flex: none; order: 9; margin-left: auto } [data-page^=a_l_] #main .ant tr:not(.ano) .btn { width: auto; min-height: 32px; margin: 0; padding: 4px 2px 4px 8px; box-shadow: none; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px }
+  [data-page^=a_l_] .ant tr:has(:is(.c-host, .c-what, .c-file):not(.none)) td.c-act { margin-left: auto } [data-page^=a_l_] .ant tr:not(.ano) td.c-rule::before { content: "Regel" }
+  [data-page^=a_l_] .and .kv { padding-block: 2px; min-height: 38px; align-items: center; grid-template-columns: 96px minmax(0, 1fr) } [data-page^=a_l_] .and .kv > b { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline } [data-page^=a_l_] .ant .and .fb { display: inline-flex; margin: 0 0 0 auto } [data-page^=a_l_] #main .and .fb .btn, .veil .facts button.chip { min-height: 36px; padding-inline: 6px }
+  /* the archive in the same way; before, source and target were missing here */
+  .lt thead, .lt tr:has(th) { display: none } .lt, .lt tbody { display: block }
+  .lt tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 8px 0; border-bottom: 1px solid var(--line) }
+  .lt.lt tr > td { display: block; padding: 0; border: 0; color: var(--i2) } .lt.lt tr > td:empty { display: none }
+  .lt.lt tr > td:is([data-c=src], [data-c=dst], [data-c=host], [data-c=sig], [data-c=msg], [data-c=program]) { color: var(--ink) }
+  .lt td[data-c=t] { order: -2; flex: 1 1 45% } .lt.k-threat td[data-c=t] { flex-basis: 15% } .lt td:is([data-c=dir], [data-c=iface], [data-c=proto]) { order: 1 } .lt td[data-c=fw] { order: -3 } .lt td[data-c=action] { order: -1; margin-left: auto } .lt td[data-c=program] { flex-basis: 100% } .lt td[data-c=dst] { flex: 0 1 auto } .lt td:is([data-c=sig], [data-c=msg], [data-c=host], [data-c=reason]) { flex: 1 1 100% }
+  .lt td[data-c=src] ~ td[data-c=dst]::before { content: "nach "; color: var(--i2) } .lt td:is([data-c=dport], [data-c=sport])::before { content: "Port " }
+  .lt tr > td:last-child { order: 2; margin-left: auto } .lt td:last-child .btn { min-height: 36px; min-width: 44px }
+}
+
+/* S.A.R.A.H. for all firewalls and the page "KI": what holds stands in one line as label over value, a firewall takes two lines, a setting one */
+:is([data-page=sarah], [data-page=ai]) #main .card > :is(h2, .lh) + p { margin-top: 6px } :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .tools:last-child { margin-bottom: 0 }
+:is([data-page=sarah], [data-page=ai]) #main .card { padding-block: 18px } :is([data-page=sarah], [data-page=ai]) #main .card > p { max-width: 84ch }
+[data-page=sarah] #main .pb { padding: 16px 0 } [data-page=sarah] #main .card > p + .pb { margin-top: 14px } [data-page=sarah] #main .pb:last-child { padding-bottom: 0 }
+[data-page=sarah] .pb .lh small { display: inline; margin-left: 8px; font-weight: 400; color: var(--i2) } [data-page=sarah] .pb .note { margin-bottom: 0 } [data-page=sarah] .pb > .small { margin: 0 }
+:is([data-page=sarah], [data-page=ai]) #main h3 { margin: 28px 0 0 } :is([data-page=sarah], [data-page=ai]) #main h3 + .seg { margin-top: 10px }
+.seg:has([data-a=sapick]) { flex-wrap: wrap; gap: 8px !important; padding: 0 !important; background: none !important; border: 0 !important } .seg:has([data-a=sapick]) button { flex: 0 0 auto; padding: 0 12px; font-weight: 500; background: none; box-shadow: inset 0 0 0 1px var(--line) } .seg:has([data-a=sapick]) button:hover { background: var(--p2) }
+@media (min-width: 900px) {
+  :is([data-page=sarah], [data-page=ai]) #main :is(.card:has(> .kv), .pb:has(> .kv)) { display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: flex-end } :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb):has(> .kv) > * { flex: 1 0 100%; max-width: none; margin-block: 0 }
+  :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .kv { flex: 0 1 auto; display: block; min-width: 130px; max-width: 420px; padding: 0; border: 0 } :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .kv > :is(span, b) { display: block; max-width: none; text-align: left }
+  :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .kv > span { margin-bottom: 2px; font-size: 14px; color: var(--i2) } :is([data-page=sarah], [data-page=ai]) #main .kv > b { font-weight: 600 }
+  [data-page=sarah] #main .pb:has(> .kv) > .tools { flex: 0 0 auto; margin-left: auto } [data-page=sarah] #main .pb:has(> .kv):has(> .fld) > .tools { margin-left: 0 } [data-page=sarah] #main .pb:has(> .kv):not(:has(> .fld)) > :is(.note, .small) { order: 1 } [data-page=sarah] #main .pb > .fld:has(~ .fld) { flex: 1 0 100%; max-width: none } [data-page=sarah] #main .pb > .fld > input { max-width: 420px } [data-page=sarah] #main .pb > .fld:not(:has(~ .fld)) { flex: 0 1 420px }
+  [data-page=sarah] #main .set { --w: 380px } [data-page=sarah] #main .set.wide > * { max-width: 860px } [data-page=sarah] #main .set > .seg { max-width: 480px } [data-page=sarah] #main .set > .pair { max-width: 480px }
+  [data-page=sarah] #main .set > .fld:has(> .seg) { display: grid; grid-template-columns: minmax(0, 1fr) var(--w); gap: 0 32px; align-items: center; max-width: 860px; margin-top: 0; padding: 10px 0; border-bottom: 1px solid var(--line) }
+  [data-page=sarah] #main .set > .fld > span:has(+ .seg) { margin: 0; align-self: end; font-size: 15px; color: var(--ink) } [data-page=sarah] #main .set > .fld > .seg { grid-column: 2; grid-row: 1 / span 2 } [data-page=sarah] #main .set > .fld > .seg + small { grid-column: 1; margin: 0; align-self: start } [data-page=sarah] #main .set > .fld > span:not(:has(~ small)):has(+ .seg) { align-self: center; grid-row: 1 / span 2 }
+  [data-page=sarah] #main .set > .fld:has([data-a=sapick]) { display: block; border: 0; padding: 14px 0 0 } [data-page=sarah] #main .set > .fld:has([data-a=sapick]) > span { margin-bottom: 6px; font-size: 14px; color: var(--i2) }
+  [data-page=sarah] #main .set > :is(h2, h3) + .fld:has(> .seg), [data-page=sarah] #main .set > :is(h2, h3) + :is(p, .small) + .fld:has(> .seg) { margin-top: 6px }
+}
+@media (max-width: 899px) {
+  :is([data-page=sarah], [data-page=ai]) #main .card > .lh { margin-bottom: 8px } [data-page=sarah] .pb .lh:has(+ .kv) { margin-bottom: 6px } [data-page=sarah] .pb .kv { padding: 5px 0; border: 0 } [data-page=sarah] .pb > .small { margin: 4px 0 0 }
+  :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .tools { margin-top: 12px } :is([data-page=sarah], [data-page=ai]) #main :is(.card, .pb) > .tools .btn { flex: 1 1 auto; padding-inline: 10px; text-align: center }
+  [data-page=sarah] .seg:has(> :nth-child(3)):not(:has([data-a=sapick])) { flex-wrap: nowrap } [data-page=sarah] .seg:has(> :nth-child(3)) button { font-size: 14px } [data-page=sarah] #main .pair { grid-template-columns: 96px minmax(0, 1fr) }
+}
+
+/* VPN tunnels: what is one choice out of several stays a button, what is on or off is a row with a tick, so only one thing per question is bright */
+.mc + .note { margin-top: 12px }
+[data-page=a_tunnel] #main .card { padding-block: 18px } [data-page=a_tunnel] #main .card > :is(h2, .lh) + p { margin-top: 6px } [data-page=a_tunnel] #main .card > p { max-width: 84ch }
+[data-page=a_tunnel] #main .card > :is(h2, p) + :is(.mc, .opt, .tools) { margin-top: 12px } [data-page=a_tunnel] #main .card > h3 { margin: 24px 0 0 } [data-page=a_tunnel] #main .card > h3 + :is(.mc, .opt) { margin-top: 10px } [data-page=a_tunnel] #main .card > :is(.opt, .mc) + .small { margin-top: 12px }
+[data-page=a_tunnel] #main .card > .note { margin: 12px 0 0 } [data-page=a_tunnel] #main .card > .tools { margin: 14px 0 0 } [data-page=a_tunnel] #main .card > .les + .tools { margin-top: 12px }
+[data-page=a_tunnel] #main .card > .lh { min-height: 32px }
+[data-page=a_tunnel] #main .card:has(> .tools:only-child) { padding: 4px 0 0; background: none; border: 0; box-shadow: none } [data-page=a_tunnel] #main .card > .tools:only-child { margin: 0 }
+:is(.opt[data-a=tuyes], .mc [data-a=tunet]) { position: relative; padding: 10px 14px 10px 46px; background: none; color: var(--ink); border: 1px solid var(--line) } :is(.opt[data-a=tuyes], .mc [data-a=tunet]):hover { background: var(--p2) }
+:is(.opt[data-a=tuyes], .mc [data-a=tunet])::before { content: ""; position: absolute; left: 14px; top: 13px; width: 18px; height: 18px; border: 1.5px solid var(--i2); border-radius: 4px }
+:is(.opt[data-a=tuyes], .mc [data-a=tunet])[aria-pressed=true] { background: var(--p2); color: var(--ink) } .opt[data-a=tuyes] span, .mc [data-a=tunet] small { display: block; font-size: 14px; line-height: 1.35; color: var(--i2) !important }
+:is(.opt[data-a=tuyes], .mc [data-a=tunet])[aria-pressed=true]::before { background: var(--acc); border-color: var(--acc) }
+:is(.opt[data-a=tuyes], .mc [data-a=tunet])[aria-pressed=true]::after { content: ""; position: absolute; left: 20px; top: 15px; width: 6px; height: 11px; border: solid var(--on); border-width: 0 2px 2px 0; transform: rotate(45deg) }
+[data-page=a_tunnel] .anf { align-items: start } [data-page=a_tunnel] #main .anf .fld small { display: block; margin-top: 6px }
+[data-look=signal][data-page=a_tunnel] #main :is(.mc [aria-pressed=false], .mc [data-a=tunet], .opt[data-a=tuyes]) { border: 1px solid #8a8674 }
+/* what waits in the draft: the values of an entry run on in one flow, a name before each, instead of a line for every one */
+.wv { display: flex; flex-wrap: wrap; gap: 0 18px; max-width: 100ch } .wv > span { color: var(--ink); overflow-wrap: anywhere } .wv i { font-style: normal; font-weight: 400 !important; color: var(--i2) } .le.del .wv > span { color: var(--i2) }
+@media (min-width: 900px) {
+  [data-page=a_tunnel] #main .card:not(.rf) > .mc:has([data-a=tukind]) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 960px } [data-page=a_tunnel] .mc [data-a=tukind] { align-content: start }
+  /* address and port belong together. What the page says about the address stands below both */
+  [data-page=a_tunnel] #main .card:has(> .fld > #u-port) { display: grid; grid-template-columns: minmax(0, 420px) 286px; grid-auto-flow: dense; gap: 0 14px; justify-content: start } [data-page=a_tunnel] #main .card:has(> .fld > #u-port) > :not(.fld:has(> [id^=u-at], > #u-port)) { grid-column: 1 / -1 }
+  [data-page=a_tunnel] #main .card .fld:has(> #u-port) { grid-column: 2 }
+  [data-page=a_tunnel] #main .card > .anf { max-width: 720px } [data-page=a_tunnel] #main .anf .fld { max-width: none; flex-basis: 260px } [data-page=a_tunnel] #main .anf .fld:has(> #u-hport) { flex: 0 1 150px }
+}
+@media (max-width: 899px) {
+  [data-page=a_tunnel] #main .card > .tools .btn { flex: 1 1 auto; padding-inline: 10px; text-align: center } [data-page=a_tunnel] #main .card > .tools:has(> .btn:nth-child(3)):not(:has(> p)) { gap: 6px; flex-wrap: nowrap } [data-page=a_tunnel] #main .card > .tools:has(> .btn:nth-child(3)):not(:has(> p)) .btn { padding-inline: 6px; white-space: nowrap } [data-page=a_tunnel] #main .card > .tools > p { flex: 1 0 100% }
+  [data-page=a_tunnel] #main .rr .tools { flex-wrap: nowrap } [data-page=a_tunnel] #main .rr .tools .btn { flex: none; padding-inline: 12px }
+}

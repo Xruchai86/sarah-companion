@@ -15,6 +15,7 @@ import io
 import ipaddress
 import re
 import time
+from urllib.parse import unquote
 
 # OPNsense filterlog layout (ref/core scripts/filter/read_log.py, source: opnsense/ports filterlog/files/description.txt)
 GENERAL = 'rulenr,subrulenr,anchorname,rid,interface,reason,action,dir,ipversion'.split(',')
@@ -85,7 +86,8 @@ FIELDS = {'src': 'src', 'dst': 'dst', 'port': None, 'action': 'action', 'sev': '
           'sig': 'sig', 'type': 'type', 'dir': 'dir', 'version': None, 'app': 'app'}
 TOP = {'threat': [('src', 'src'), ('dst', 'dst'), ('sig', 'sig')], 'app': [('src', 'src'), ('host', 'host'), ('app', 'app'), ('rid', 'rid'), ('dst', 'dst')],
        'traffic': [('src', 'src'), ('dst', 'dst'), ('dport', 'dport'), ('rid', 'rid')], 'system': [('program', 'program')]}
-VALUE = re.compile(r'^[\w.:/@*\- ]{1,200}$', re.UNICODE)
+VALUE = re.compile(r'^[\w.:/@*\- ]{1,200}\Z', re.UNICODE)
+FREE, WORDS = ('sig', 'program', 'host'), re.compile(r'[^\x00-\x1f\x7f]{1,200}\Z')      # names as somebody wrote them: always a bound value
 MAX_RANGE = 90 * 86400
 
 
@@ -93,8 +95,42 @@ class BadQuery(ValueError):
     pass
 
 
+def _one(k, v, cols):
+    """one value of the filter k -> (sql, params), true for the rows that have it"""
+    if not (WORDS if k in FREE else VALUE).match(v):
+        raise BadQuery('Filter %s ungültig' % k)
+    if k == 'port':
+        if not re.fullmatch('[0-9]{1,5}', v) or int(v) > 65535:
+            raise BadQuery('Port ungültig')
+        C = [c for c in ('sport', 'dport') if c in cols]
+        if not C:
+            raise BadQuery('Diese Protokollart hat keine Ports')
+        return '(%s)' % ' OR '.join('COALESCE(%s, -1) = ?' % c for c in C), [int(v)] * len(C)
+    col = cols.get(k)
+    if col is None:
+        raise BadQuery('Diese Protokollart kennt kein Feld %s' % k)
+    if k in ('src', 'dst') and '/' in v:                                # a network
+        try:
+            n = ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise BadQuery('Netz ungültig')
+        return in_net(col, n.version), [wide(n[0]), wide(n[-1])]
+    if k == 'sev':
+        if v not in ('1', '2', '3', '4'):
+            raise BadQuery('Schwere 1 bis 4')
+        return 'COALESCE(%s, 0) = ?' % col, [int(v)]                    # sev filters exactly; the summary groups
+    if '*' in v:
+        return "COALESCE(CAST(%s AS VARCHAR), '') LIKE ? ESCAPE '\\'" % col, [_like(v).replace('*', '%')]
+    return "COALESCE(CAST(%s AS VARCHAR), '') = ?" % col, [v]
+
+
+def _like(v):
+    return re.sub(r'([\\%_])', r'\\\1', v)
+
+
 def where(kind, args, now=None, types=None, max_range=MAX_RANGE):
     """-> (sql, params) for log type `kind` and the request's filters; raises BadQuery for anything unknown or malformed.
+    A filter may hold several values ("a|b|!c": one of them, and not that one); "|", "!" and "%" of a value itself come as %7C, %21 and %25.
     types=TYPES_H: the same over the hourly values (filters they cannot answer raise BadQuery)"""
     types = types or TYPES
     if kind not in types:
@@ -114,49 +150,26 @@ def where(kind, args, now=None, types=None, max_range=MAX_RANGE):
     if q:
         if len(q) > 200:
             raise BadQuery('Suchtext zu lang')
-        sql.append('(%s) ILIKE ?' % T['text'])
-        par.append('%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%')
+        sql.append("(%s) ILIKE ? ESCAPE '\\'" % T['text'])
+        par.append('%' + _like(q) + '%')
     cols = T['cols']
     for k in FIELDS:
         v = args.get(k)
         if v in (None, ''):
             continue
         v = str(v).strip()
-        neg = v.startswith('!')                                          # !value: everything except
-        v = v[1:] if neg else v
-        if not VALUE.match(v):
+        if len(v) > 400:
             raise BadQuery('Filter %s ungültig' % k)
-        if k == 'port':
-            if not v.isdigit():
-                raise BadQuery('Port ungültig')
-            expr = '(%s)' % ' OR '.join('%s = ?' % c for c in ('sport', 'dport') if c in cols)
-            if expr == '()':
-                raise BadQuery('Diese Protokollart hat keine Ports')
-            n = expr.count('?')
-            sql.append(('NOT ' if neg else '') + expr)
-            par.extend([int(v)] * n)
-            continue
-        col = cols.get(k) if k in cols else None
-        if col is None:
-            raise BadQuery('Diese Protokollart kennt kein Feld %s' % k)
-        if k in ('src', 'dst') and '/' in v:                            # a network
-            try:
-                n = ipaddress.ip_network(v, strict=False)
-            except ValueError:
-                raise BadQuery('Netz ungültig')
-            sql.append(('NOT ' if neg else '') + in_net(col, n.version))
-            par += [wide(n[0]), wide(n[-1])]
-        elif k == 'sev':
-            if v not in ('1', '2', '3', '4'):
-                raise BadQuery('Schwere 1 bis 4')
-            sql.append('%s %s ?' % (col, '!=' if neg else '='))       # sev filters exactly; the summary groups
-            par.append(int(v))
-        elif '*' in v:
-            sql.append('%s %sLIKE ?' % (col, 'NOT ' if neg else ''))
-            par.append(v.replace('%', '\\%').replace('_', '\\_').replace('*', '%'))
-        else:
-            sql.append('COALESCE(CAST(%s AS VARCHAR), \'\') %s ?' % (col, '!=' if neg else '='))
-            par.append(v)
+        yes, no, sides = [], [], {False: [], True: []}
+        for part in (x.strip() for x in v.split('|')):
+            neg = part.startswith('!')                                   # !value: everything except
+            one, p1 = _one(k, unquote(part[neg:]), cols)
+            (no if neg else yes).append(one)
+            sides[neg] += p1
+        for L, glue, how in ((yes, ' OR ', '(%s)'), (no, ' AND NOT ', 'NOT %s')):      # one of these, and none of those
+            if L:
+                sql.append(how % glue.join(L))
+        par += sides[False] + sides[True]
     return ' AND '.join(sql), par
 
 
@@ -177,6 +190,13 @@ def in_net(col, version):
             "list_transform(range(8 - len({l}) - len({r})), lambda x: '0')), {r}), lambda x: lpad(lower(x), 4, '0')), '') BETWEEN ? AND ? ELSE FALSE END)").format(c=c, l=left, r=right)
 
 
+def only(sites):
+    """-> SQL to go after a WHERE, params: the lines of these firewalls (None: all)"""
+    if sites is None:
+        return '', []
+    return ' AND site IN (%s)' % ', '.join('?' * len(sites)) if sites else ' AND FALSE', list(sites)
+
+
 class Logs:
     def __init__(self, analyzer):
         self.a = analyzer
@@ -189,7 +209,10 @@ class Logs:
             names = [d[0] for d in cur.description]
             return [dict(zip(names, r)) for r in cur.fetchall()]
 
-    def search(self, kind, args, now=None):
+    def _name(self, site):
+        return site or self.a.home or 'home'
+
+    def search(self, kind, args, now=None, sites=None):
         clamped = False
         try:                                                             # a longer span (1 year overview): the list shows the last 90 days
             t1 = float(args.get('to') or now or time.time())
@@ -198,6 +221,8 @@ class Logs:
         except ValueError:
             pass
         w, par = where(kind, args, now)
+        more, par2 = only(sites)
+        w, par = w + more, par + par2
         T = TYPES[kind]
         try:
             limit = max(1, min(500, int(args.get('limit') or 100)))
@@ -205,25 +230,28 @@ class Logs:
         except ValueError:
             raise BadQuery('Seite ungültig')
         cols = ', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items())
-        rows = self._q('SELECT %s, rowid AS "id" FROM %s WHERE %s ORDER BY t DESC, rowid DESC LIMIT %d OFFSET %d' % (cols, T['from'], w, limit, offset), par)
+        rows = self._q('SELECT %s, rowid AS "id", site AS "fw" FROM %s WHERE %s ORDER BY t DESC, rowid DESC LIMIT %d OFFSET %d' % (cols, T['from'], w, limit, offset), par)
         total = self._q('SELECT COUNT(*) AS n FROM %s WHERE %s' % (T['from'], w), par)[0]['n']
+        for r in rows:
+            r['fw'] = self._name(r['fw'])
         out = {'kind': kind, 'rows': rows, 'total': total, 'limit': limit, 'offset': offset, 'cols': list(T['cols']), 'clamped': clamped}
         if kind == 'app':                                                # false: the firewall does not send the logs of its proxy and nDPI (yet)
             out['proxy'] = self._q("SELECT COUNT(*) AS n FROM eve WHERE type IN ('proxy', 'ndpi')", [])[0]['n'] > 0
         return out
 
-    def detail(self, kind, rid):
+    def detail(self, kind, rid, sites=None):
         if kind not in TYPES or not str(rid).isdigit():
             raise BadQuery('unbekannter Eintrag')
         T = TYPES[kind]
         raw = {'threat': 'raw', 'app': 'raw', 'traffic': 'raw', 'system': 'msg'}[kind]
-        r = self._q('SELECT %s, CAST(%s AS VARCHAR) AS raw FROM %s WHERE rowid = ? AND %s' % (
-            ', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items()), raw, T['from'], T['where']), [int(rid)])
+        more, par = only(sites)
+        r = self._q('SELECT %s, site AS "fw", CAST(%s AS VARCHAR) AS raw FROM %s WHERE rowid = ? AND %s%s' % (
+            ', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items()), raw, T['from'], T['where'], more), [int(rid)] + par)
         if not r:
             raise BadQuery('Eintrag nicht (mehr) vorhanden')
-        return r[0]
+        return dict(r[0], fw=self._name(r[0]['fw']))
 
-    def _parts(self, kind, args, now):
+    def _parts(self, kind, args, now, sites=None):
         """the sources of a summary: [(sql FROM ... WHERE ..., params, count expression, time column)]. Within the single rows'
         time span the single rows (exact); before it the hourly values - when every filter of the request exists there.
         -> (parts, t0, t1, note)"""
@@ -234,7 +262,8 @@ class Logs:
         except ValueError:
             raise BadQuery('Zeitraum ungültig')
         T = TYPES[kind]
-        first = self._q('SELECT MIN(t) AS m FROM %s WHERE %s' % (T['from'], T['where']), [])[0]['m']
+        more, mine = only(sites)
+        first = self._q('SELECT MIN(t) AS m FROM %s WHERE (%s)%s' % (T['from'], T['where'], more), mine)[0]['m']
         if first is None:
             cut = t1                                                     # no single rows (left): everything from the hourly values
         else:
@@ -249,20 +278,20 @@ class Logs:
                 if args.get('port') or args.get('q'):
                     raise BadQuery('port/q')
                 wh, ph = where(kind, dict(args, **{'from': t0, 'to': min(cut, t1)}), now, TYPES_H, MAX_RANGE_H)
-                parts.append(('%s WHERE %s' % (TYPES_H[kind]['from'], wh), ph, 'SUM(n)', 'h', TYPES_H[kind]['cols']))
+                parts.append(('%s WHERE %s%s' % (TYPES_H[kind]['from'], wh, more), ph + mine, 'SUM(n)', 'h', TYPES_H[kind]['cols']))
             except BadQuery:
                 note = 'Vor %s nur Einzelzeilen: dieser Filter ist in den Stundenwerten nicht enthalten.' % time.strftime('%d.%m.%Y', time.localtime(cut))
         elif t0 < cut and kind not in TYPES_H:
             note = ''
         if t1 > cut:
             w, par = where(kind, dict(args, **{'from': max(t0, cut) if parts else t0, 'to': t1}), now, TYPES, MAX_RANGE_H)
-            parts.append(('%s WHERE %s' % (T['from'], w), par, 'COUNT(*)', 't', T['cols']))
+            parts.append(('%s WHERE %s%s' % (T['from'], w, more), par + mine, 'COUNT(*)', 't', T['cols']))
         return parts, t0, t1, note
 
-    def summary(self, kind, args, now=None):
+    def summary(self, kind, args, now=None, sites=None):
         if kind not in TYPES:
             raise BadQuery('unbekannte Protokollart')
-        parts, t0, t1, note = self._parts(kind, args, now)
+        parts, t0, t1, note = self._parts(kind, args, now, sites)
         if t1 - t0 > (MAX_RANGE_H if kind in TYPES_H else MAX_RANGE) or t1 < t0:
             raise BadQuery('Zeitraum ungültig')
         step = max(60, int((t1 - t0) / 48 // 60 * 60) or 60)
@@ -285,23 +314,27 @@ class Logs:
             out['top'][name] = self._q('SELECT v, CAST(SUM(n) AS BIGINT) AS n FROM (%s) GROUP BY 1 %s' % (sub, order), par) if parts else []
         return out
 
-    def csv(self, kind, args, now=None, limit=50000):
+    def csv(self, kind, args, now=None, limit=50000, sites=None, names=None):
+        """names: {id: name}, then every line says which firewall it is from"""
         w, par = where(kind, args, now)
+        more, mine = only(sites)
+        w, par = w + more, par + mine
         T = TYPES[kind]
-        rows = self._q('SELECT %s FROM %s WHERE %s ORDER BY t DESC LIMIT %d' % (', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items()), T['from'], w, limit), par)
+        rows = self._q('SELECT %s, site AS "fw" FROM %s WHERE %s ORDER BY t DESC LIMIT %d' % (', '.join('%s AS "%s"' % (e, n) for n, e in T['cols'].items()), T['from'], w, limit), par)
         buf = io.StringIO()
         wr = csv.writer(buf, delimiter=';', lineterminator='\r\n')
-        wr.writerow(list(T['cols']))
+        wr.writerow(list(T['cols']) + (['firewall'] if names else []))
         for r in rows:
-            wr.writerow([safe_cell(time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(r['t'])) if k == 't' and r[k] else r[k]) for k in T['cols']])
+            wr.writerow([safe_cell(time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(r['t'])) if k == 't' and r[k] else r[k]) for k in T['cols']] + ([safe_cell(names.get(self._name(r['fw']), ''))] if names else []))
         return '﻿' + buf.getvalue()
 
-    def counts(self, now=None):
+    def counts(self, now=None, sites=None):
         """events per log type in the last 24 hours (the tab badges)"""
         now = now or time.time()
         out = {}
+        more, mine = only(sites)
         for k, T in TYPES.items():
-            out[k] = self._q('SELECT COUNT(*) AS n FROM %s WHERE (%s) AND t >= ?' % (T['from'], T['where']), [now - 86400])[0]['n']
+            out[k] = self._q('SELECT COUNT(*) AS n FROM %s WHERE (%s) AND t >= ?%s' % (T['from'], T['where'], more), [now - 86400] + mine)[0]['n']
         return out
 
 

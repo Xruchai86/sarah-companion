@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 V.C. Alle Rechte vorbehalten. */
 /* S.A.R.A.H. Companion - service worker: opens offline (the app shell), shows push messages, and takes you to the right page when you tap one.
    It never caches /api: what the firewall says is always asked fresh. */
-var V = "sarah-v1", SHELL = ["/", "/app.css", "/app.js", "/sarah.js", "/manifest.webmanifest", "/icon-192.png"];
+var V = "sarah-v12", SHELL = ["/", "/zentrale.css", "/zentrale-kern.css", "/app.js", "/sarah.js", "/zentrale-kern.js", "/zentrale-nutzer.js", "/zentrale-cert.js", "/zentrale-wege.js", "/zentrale-sarah.js", "/zentrale-sicherung.js", "/zentrale-listen.js", "/zentrale-main.js", "/zentrale-regeln.js", "/zentrale-einzeln.js", "/zentrale-bereiche-opn.js", "/zentrale-bereiche-opn2.js", "/zentrale-bereiche-deck.js", "/zentrale-filter.js", "/zentrale-anzeige.js", "/zentrale-netz.js", "/zentrale-wg.js", "/zentrale-tunnel.js", "/zentrale-bereiche.js", "/zentrale-stand.js", "/zentrale.js",
+  "/zentrale/saira.woff2", "/zentrale/passage.jpg", "/zentrale/passage-h.jpg", "/manifest.webmanifest", "/icon-192.png"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== V; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));

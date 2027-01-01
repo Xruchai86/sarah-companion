@@ -122,21 +122,22 @@ def test_retention_by_days_and_by_size(tmp_path):
     now = time.time()
     with a.dblock:
         a.con.execute("INSERT INTO eve (t, type) SELECT ? - i * 3600, 'tls' FROM range(0, 24 * 40) t(i)", [now])
-        a.con.execute("INSERT INTO sys VALUES (?, 'audit', 'alt'), (?, 'audit', 'neu')", [now - 35 * 86400, now])
+        a.con.execute("INSERT INTO sys (t, program, msg) VALUES (?, 'audit', 'alt'), (?, 'audit', 'neu')", [now - 35 * 86400, now])
     a.clean(now)
     with a.dblock:
         old = a.con.execute("SELECT MIN(t) FROM eve").fetchone()[0]
         n_sys = a.con.execute("SELECT COUNT(*) FROM sys").fetchone()[0]
     assert old >= now - 30 * 86400 and n_sys == 1, 'older than 30 days is gone'
     with a.dblock:
-        a.con.execute("INSERT INTO eve (t, type, raw) SELECT ? - (i % (24 * 20)) * 3600, 'tls', to_json(repeat('x', 400)) FROM range(0, 400000) t(i)", [now])
+        # as it comes in: in the order of time, and lines that differ
+        a.con.execute("INSERT INTO eve (t, type, raw) SELECT ? - 20 * 86400 + i * 4.3, 'tls', to_json(repeat(md5(i::VARCHAR), 12)) FROM range(0, 400000) t(i)", [now])
         a.con.execute("CHECKPOINT")
-    before = a.size()
-    a.max_bytes = before // 2
+    a.max_bytes = a.used() // 2
     a.clean(now)
     with a.dblock:
         left = a.con.execute("SELECT MIN(t) FROM eve").fetchone()[0]
-    assert left > now - 20 * 86400 + 3600, 'above the size limit the oldest days go first'
+    assert left is not None and left > now - 20 * 86400 + 3600, 'above the size limit the oldest days go first'
+    assert left < now - 2 * 86400, 'and not more than it takes: the file grows while rows are deleted, so it is not the measure'
 
 
 def test_the_app_shows_the_status(cli):

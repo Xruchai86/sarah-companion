@@ -252,6 +252,8 @@ textarea { font: inherit; color: inherit; min-height: 46px; width: 100%; backgro
 textarea::placeholder { color: var(--i2); opacity: 1 }
 .lh { display: flex; justify-content: space-between; align-items: baseline; gap: 12px }
 .lh h2 { flex: 1 }
+.lh h3 + button { flex: none }
+.lh:has(> h3 + button) { flex-wrap: wrap; align-items: center }
 .lh span { flex: none; color: var(--i2); font-size: 14px; white-space: nowrap }
 .ladd { display: grid; grid-template-columns: minmax(0, 1.4fr) auto; gap: 0 10px; align-items: end }
 .ladd:has(input) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto }
@@ -293,3 +295,151 @@ textarea::placeholder { color: var(--i2); opacity: 1 }
   .fwt .tr { grid-template-columns: 1.4fr minmax(165px, 1.2fr) .9fr 1.2fr 1fr }
 }
 .wo { margin-top: 4px }
+/* the Main profile (zentrale-main.js) */
+.set.wide { max-width: 1080px }
+.mi { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(0, 1.6fr); gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line) }
+.mc { display: flex; flex-wrap: wrap; gap: 8px }
+.mc button { min-height: 52px; padding: 6px 14px; background: var(--p2); border: 2px solid transparent }
+.mc small { font-size: 14px }
+h2.mt2 { margin-top: 34px }
+.mc [aria-pressed=true] { background: var(--acc); color: var(--on) }
+.mc [aria-pressed=true] small { color: inherit }
+.deck .mc button { border-radius: var(--rb) }
+[data-look=signal] .mc button { border-color: #0a0a0a; background: #fff }
+[data-look=signal] .mc [aria-pressed=true] { background: #0a0a0a; color: #ffe600 }
+.mq { padding: 11px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.mq small { font-size: 14px }
+.mq .ladd { margin-top: 8px }
+.fld.in { margin-top: 8px; max-width: 460px }
+.mw small { font-size: 14px; line-height: 1.45 }
+.mw i { font-style: normal; font-weight: 600 }
+.mr .small { margin: 0 0 10px; max-width: 74ch }
+.mr + .mr { margin-top: 4px }
+#main h3 + .small, #main h3 + .les { margin-top: 6px }
+@media (max-width: 899px) {
+  .mi { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .mc button { flex: 1 1 auto }
+  .mr .le, .mw, .set .le { flex-wrap: wrap }
+  .mr .le > span:first-child, .mw > span:first-child, .set .le > span:first-child { flex: 1 1 100% }
+}
+.mq .ladd:has(input) { grid-template-columns: minmax(0, 460px) auto; justify-content: start }
+#main h3 + :is(.mq, .le), .set .small + :is(.mq, .le) { margin-top: 8px }
+.mr .les { margin: 0 0 10px 22px }
+@media (max-width: 899px) { .mq .ladd:has(input) { grid-template-columns: minmax(0, 1fr) } .mr .les { margin-left: 12px } }
+/* writing rules (zentrale-regeln.js) */
+select { font: inherit; color: inherit; min-height: 46px; width: 100%; max-width: 100%; background: var(--p2); border: 1px solid var(--line); border-radius: 0; padding: 9px 11px }
+select option { color: #0a0a0a; background: #fff }
+.deck select { border-radius: var(--rb); background-color: #0003; border-color: #a9e4ff40 }
+[data-look=signal] select { background: #fff; border-width: 2px }
+.rf > .fld { max-width: 620px }
+.rf h3 { margin: 26px 0 8px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px }
+.chips em { font-style: normal; font-weight: 600; padding: 5px 0 }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 0 0 0 12px; min-height: 40px; background: var(--acc); color: var(--on); font-weight: 600; overflow-wrap: anywhere }
+.deck .chip { border-radius: var(--rb) }
+[data-look=signal] .chip { background: #0a0a0a; color: #ffe600 }
+.chip small { font-weight: 400; color: inherit }
+.chip button { min-width: 40px; min-height: 40px; font-size: 20px; line-height: 1; color: inherit; background: none; border: 0 }
+.sg { margin-top: 8px }
+.sg button { text-align: left; max-width: 100%; overflow-wrap: anywhere }
+.pair3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 760px }
+.tw { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line) }
+.tw .fld { margin: 0; width: 130px }
+.days button { min-height: 46px; min-width: 46px; padding: 4px 8px; flex: 0 0 auto }
+.rr em { font-style: normal; font-size: 14px; font-weight: 400; margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px; white-space: nowrap }
+.le small.err { display: block; margin: 4px 0 0 }
+.btn.ic { min-width: 44px; text-align: center }
+.btn[disabled] { opacity: .35; cursor: default }
+#main h4 { margin: 18px 0 0; font-size: 15px; color: var(--i2) }
+#main h4 + .les { margin-top: 4px }
+#main h3 + h4 { margin-top: 8px }
+@media (max-width: 899px) { .pair3 { grid-template-columns: minmax(0, 1fr); gap: 0 } .rr .tools { flex: 1 } .rr .tools .btn:last-child { flex: 1 0 auto; text-align: center } .days button { flex: 1 1 auto; min-width: 40px; padding: 4px } }
+
+/* ------------------------------------------------------------ users (zentrale-nutzer.js) */
+.qr { display: block; width: 232px; height: 232px; margin: 14px 0; background: #fff; fill: #000; stroke: none; shape-rendering: crispEdges }
+.cd input { max-width: 240px; font-size: 20px; letter-spacing: .08em; font-variant-numeric: tabular-nums }
+.rc { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 18px; margin: 14px 0; padding: 8px 16px; background: var(--bg); border: 1px solid var(--line) }
+.rc code { font: 500 17px/2.1 ui-monospace, Consolas, monospace; white-space: nowrap }
+.deck .rc { border-radius: var(--rb) }
+.rl { margin: 10px 0 0; padding-left: 20px }
+.rl li { padding: 3px 0 }
+.lv .seg { max-width: 620px }
+.ul .le { flex-wrap: wrap }
+.ul .le:first-child { border-top: 0 }
+.ul .le > span:first-child { flex: 1 1 280px }
+.ul time { flex: 0 0 148px; color: var(--i2); font-size: 14px; font-variant-numeric: tabular-nums }
+.ul time + span { flex: 1 1 300px; font-weight: 600; overflow-wrap: anywhere }
+.ul .by { flex: 0 1 260px; text-align: right; font-size: 14px }
+.ul .no time + span { color: var(--bad) }
+.uf { max-width: 720px; margin-bottom: 14px }
+/* who may only look at S.A.R.A.H.: what acts is not offered (the server refuses it anyway) */
+[data-home="1"] :is([data-act=analyze], [data-act=inc-case], [data-act=inc-hand], [data-act=inc-norm], [data-act=inc-note], #incNote, [data-act=inv-do], [data-act=inv-now], #invIp, [data-act=noaus], .danger, [data-act=pin-trust], [data-act=pr-apply], [data-act=pr-sapply], [data-act=pr-release], [data-act=prop-do], [data-act=prop-no], [data-act=release]) { display: none }
+@media (max-width: 899px) {
+  .lv .seg button { padding: 0 6px; font-size: 14px }
+  .ul .le > span:first-child, .ul time + span { flex-basis: 100% }
+  .ul time { flex: 0 0 auto; order: 1 }
+  .ul .by { flex: 1 1 0; order: 2 }
+  .ul .le { gap: 4px 12px }
+  .qr { margin-inline: auto }
+}
+
+/* ways between sites, comparison of models (zentrale-wege.js) */
+.wy .lh, .pb .lh { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between }
+.wy h2, .pb b { overflow-wrap: anywhere; min-width: 0 }
+.pb { padding: 12px 0; border-top: 1px solid var(--line) }
+.nb { white-space: nowrap }
+.kv:has(.nb) { flex-wrap: wrap; gap: 2px 16px }
+.kv:has(.nb) > b { margin-left: auto }
+.set details { margin-top: 10px }
+.wt2 .tools { margin: 12px 0 0 }
+
+/* what is going on there, logs (zentrale-anzeige.js) */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.anf { display: flex; flex-wrap: wrap; align-items: end; gap: 0 14px }
+.anf .fld { flex: 1 1 190px; max-width: 320px }
+.anf .fld small { display: inline }
+.anf .tools { margin: 0 0 2px }
+.ant { margin-top: 14px; overflow-x: auto }
+.ant table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums }
+.ant th { padding: 6px 12px 6px 0; text-align: left; font-weight: 600; color: var(--i2); white-space: nowrap }
+.ant td { padding: 5px 12px 5px 0; border-top: 1px solid var(--line); vertical-align: middle }
+.ant td > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 5ch; max-width: 70ch }
+.ant td:first-child, .ant td > .nw { white-space: nowrap; overflow-wrap: normal }
+.ant td.num, .ant th.num { text-align: right }
+@media (min-width: 900px) { .ant tr:not(.ano) .btn { min-height: 0; padding: 5px 11px } }
+.ant td:last-child:not([colspan]), .ant th:last-child { width: 1%; padding-right: 0; text-align: right }
+.ano td { padding: 4px 0 14px 14px; border-top: 0; white-space: normal!important }
+.and { max-width: 760px }
+#main .fld + .mc, #main h3 + .mc, .opt + .fld, .fld + .small, .mc + .small, .anf + .small, .tools + .small { margin-top: 12px }
+small.nt { margin: 4px 0 0; color: var(--warn) }
+@media (max-width: 899px) {
+  .anf .fld { flex-basis: 100%; max-width: none }
+  .anf .tools { width: 100%; margin-top: 10px }
+  .ant thead { display: none }
+  .ant table, .ant tbody, .ant tr, .ant td { display: block; width: auto }
+  .ant tr { padding: 8px 0; border-top: 1px solid var(--line) }
+  .ant td, .ant td.num, .ant td:last-child:not([colspan]) { display: flex; width: auto; gap: 12px; padding: 2px 0; border: 0; text-align: left; white-space: normal!important }
+  .ant td[data-l]::before { content: attr(data-l); flex: 0 0 38%; color: var(--i2) }
+  .ant tr.ano { padding: 0 0 10px; border: 0 }
+  .ant .ano td { display: block; padding: 0 }
+  .ant td:last-child .btn { flex: 1; margin-top: 6px; text-align: center }
+}
+input[type=file] { padding: 9px 10px; height: auto }
+.spk { display: block; width: 140px; height: 24px; color: var(--i1, currentColor) }
+.wgq { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin-top: 14px }
+.wgp { stroke: none; width: min(320px, 100%); height: auto; border-radius: 6px }
+.wgc { flex: 1 1 280px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere }
+/* the filters of the logs (zentrale-filter.js) */
+.mc + .tools { margin-top: 10px } .fp .fe + .fo { margin-top: 12px }
+.fr { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 }
+#main .fr .flt { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; max-width: 100%; margin: 0; padding: 4px 12px; font-size: 14px; text-align: left; background: var(--p2); color: var(--ink); border: 0; border-radius: var(--rb, 0); overflow-wrap: anywhere }
+#main .fr .flt:is(.on, [aria-pressed=true]) { background: var(--acc); color: var(--on) } .fr .flt small { display: inline; color: inherit; opacity: .8 }
+#main .fr .flt.fc { padding: 0; gap: 0; box-shadow: inset 0 0 0 1px var(--i2) } .fc button { min-height: 36px; padding: 4px 4px 4px 12px; text-align: left; overflow-wrap: anywhere; min-width: 0 } .fc .x { flex: none; min-width: 34px; padding: 0 10px 2px 6px; font-size: 19px; text-align: center }
+#main .fr .flt.fc.no { background: none; box-shadow: inset 0 0 0 1px var(--bad) } .fc.no b { text-decoration: line-through } #main .fr .flt.fc.off { background: none; color: var(--i2); box-shadow: inset 0 0 0 1px var(--line) } #main .fr .flt.fc.mem { box-shadow: none }
+#main .fr .flt.plus { font-weight: 600; box-shadow: inset 0 0 0 1px var(--i2) }
+.fl1, .fq { display: flex; flex-wrap: wrap; gap: 8px } .fl1 input { flex: 1 1 240px; width: auto; min-width: 0 } .fl1 select { flex: 0 1 150px; width: auto } .fq { margin: 8px 0 } .fq input { flex: 1 1 200px; width: auto; min-width: 0; max-width: 420px }
+.fp { margin: 4px 0 14px; padding: 12px 16px; border-radius: var(--rb, 0); box-shadow: inset 0 0 0 1px var(--line) } .fp .fr { margin: 4px 0 10px } .fe { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line) } .fe .fq { flex: 1 1 300px; margin: 0 } .fe .seg { flex: none } .fo { max-height: 260px; overflow: auto }
+.fv { display: inline; min-height: 0; padding: 2px 0; font: inherit; color: inherit; text-align: inherit; overflow-wrap: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px } .fv:hover { text-decoration-color: currentColor }
+.fb { white-space: nowrap; margin-left: 10px } #main .fb .btn { min-height: 30px; padding: 2px 10px; font-size: 13px; font-weight: 500 } .fb .btn + .btn { margin-left: 6px }
+.fs { margin-top: 12px } .fh { display: block; width: 100%; height: 44px; margin: 6px 0 2px; fill: var(--i2) } .fh rect { stroke: none } .fh .c, .ft i { fill: var(--bad); background: var(--bad) } .ft { display: flex; justify-content: space-between; gap: 12px } .ft i { display: inline-block; width: 9px; height: 9px; margin-right: 6px }
+@media (max-width: 899px) { .fv { padding: 5px 0 } .fl1 input { flex-basis: 100% } .fl1 select { flex: 1 1 auto } .ant .fb { display: flex; margin: 6px 0 0 } .fc button, #main .fr .flt { min-height: 40px } }

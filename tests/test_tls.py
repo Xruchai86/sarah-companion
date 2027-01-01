@@ -109,3 +109,41 @@ def test_first_certificate_switches_a_running_http_server_to_https(tmp_path, mon
         except (ssl.SSLError, OSError):
             pass
     assert peer_cn(port) == "sarah.test", "the first certificate switched the running server to HTTPS"
+
+
+def test_a_silent_caller_keeps_nobody_waiting_and_http_is_told_where_to_go(tmp_path, monkeypatch):
+    monkeypatch.setenv("TLS_DIR", str(tmp_path)); monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    put(str(tmp_path / "n"), *pem_pair("a.test"))
+    t = T.Tls(); t.initial()
+    import app.__main__ as M
+    monkeypatch.setattr(M, "TLS", t)
+    port = free_port(); srv = M.build(tiny, port)
+    threading.Thread(target=srv.safe_start, daemon=True).start(); time.sleep(0.8)
+    idle = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(4)]      # what a browser does ahead of time
+    try:
+        t0 = time.time()
+        assert peer_cn(port) == "a.test" and time.time() - t0 < 2, "a caller that says nothing does not block the others"
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"GET /x HTTP/1.1\r\nHost: 192.168.1.9:8085\r\n\r\n")
+            d = b""
+            while (x := s.recv(4096)):
+                d += x
+        assert d.startswith(b"HTTP/1.1 400") and b'href="https://a.test:8085/"' in d and b"192.168.1.9" not in d
+        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+        for _ in range(2):
+            assert urllib.request.urlopen("https://127.0.0.1:%d/" % port, timeout=5, context=ctx).read() == b"ok"
+    finally:
+        for s in idle:
+            s.close()
+        srv.stop()
+
+
+def test_the_own_certificate_goes_first_while_it_is_good(tmp_path, monkeypatch):
+    monkeypatch.setenv("TLS_DIR", str(tmp_path / "tls")); monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    put(str(tmp_path / "tls" / "n"), *pem_pair("sftp.test")); put(str(tmp_path / "letsencrypt"), *pem_pair("own.test"))
+    t = T.Tls(); t.initial()
+    assert t.public()["names"] == ["own.test"] and t.public()["own"]
+    t.check_once(now=NOW + datetime.timedelta(days=200))
+    assert t.public()["names"] == ["own.test"], "both are over: nothing changes"
+    put(str(tmp_path / "tls" / "n"), *pem_pair("sftp.test", days=300)); t.check_once(now=NOW + datetime.timedelta(days=200))
+    assert t.public()["names"] == ["sftp.test"] and not t.public()["own"], "the own one ran out: the one from the firewall takes over"

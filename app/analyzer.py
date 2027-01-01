@@ -8,6 +8,9 @@ Lines, one per event (written by analyzer.py on the firewall):
   N <flows.log line>                    the applications the nDPI sensor recognised (proxylog.py)
   S <ISO time> <program> <message>      firewall log (filterlog), logins/audit
 
+  firewalls  the same lines also come over the connection a firewall has to the SC Manager anyway (port 6515, fleet.py Hub -> take()), each with its id
+             and its key for logs in front: 'L <id> <key> E {...'. Every row keeps its firewall (site). '' = S.A.R.A.H.'s own firewall, which is
+             all there was before 2.3; once we know its id there (set_home), its lines are kept under '' as well
   receiver   TCP or TLS (own certificate, made here once; the firewall trusts exactly this one - syslog-ng 4.12 checks the certificate,
              not the host name, checked on the test firewall). Only the addresses in ANALYZER_ALLOW may send (default: the firewall).
   queue      fixed size: a burst beyond it is dropped and counted, memory never grows without bound
@@ -22,6 +25,7 @@ import json
 import logging
 import os
 import queue
+import re
 import socket
 import socketserver
 import ssl
@@ -29,11 +33,15 @@ import threading
 import time
 
 from . import proxylog
+from .logs import FW_COLS
 
 log = logging.getLogger("sarah.analyzer")
 LINE_MAX = 256 * 1024
 QUEUE_MAX = 200000
 BATCH_SECONDS = 2.0
+ASK = 5                       # seconds: a running connection of a firewall is asked about its right again
+LINES_MAX = 10                # connections of one firewall at once: four kinds of logs, and the old ones while it starts again
+TABLES = ('eve', 'sys', 'fw', 'fw_h', 'eve_h')
 
 # the fields the views read (logs.py) are columns of their own, so the full JSON ("raw") is only needed for the detail view of recent
 # events and can be emptied after ANALYZER_RAW_DAYS (Vale 22.10.2026: 10.7 GB - every event was stored twice, as columns and as JSON)
@@ -41,8 +49,8 @@ EXTRA = (('cat', 'VARCHAR', "j->>'$.alert.category'"), ('sid', 'BIGINT', "TRY_CA
          ('tls_ver', 'VARCHAR', "j->>'$.tls.version'"), ('ja4', 'VARCHAR', "j->>'$.tls.ja4'"), ('url', 'VARCHAR', "j->>'$.http.url'"),
          ('agent', 'VARCHAR', "j->>'$.http.http_user_agent'"))
 EVE_SQL = """
-INSERT INTO eve (t, type, src, sport, dst, dport, proto, host, sig, sev, action, raw, %s)
-SELECT epoch(TRY_CAST(j->>'timestamp' AS TIMESTAMPTZ)), j->>'event_type', j->>'src_ip', TRY_CAST(j->>'src_port' AS INTEGER),
+INSERT INTO eve (site, t, type, src, sport, dst, dport, proto, host, sig, sev, action, raw, %s)
+SELECT ?, epoch(TRY_CAST(j->>'timestamp' AS TIMESTAMPTZ)), j->>'event_type', j->>'src_ip', TRY_CAST(j->>'src_port' AS INTEGER),
        j->>'dest_ip', TRY_CAST(j->>'dest_port' AS INTEGER), j->>'proto', COALESCE(j->>'$.tls.sni', j->>'$.http.hostname'), j->>'$.alert.signature',
        TRY_CAST(j->>'$.alert.severity' AS TINYINT), j->>'$.alert.action', j, %s
 FROM (SELECT json AS j FROM read_json_objects(?, format='newline_delimited', ignore_errors=true)) WHERE j IS NOT NULL""" % (
@@ -65,8 +73,8 @@ K2_EVERY = 60                 # seconds between two core 2 relabel runs (only wh
 K2_WINDOW = 2 * 86400         # lines older than this are not looked at again (the firewall keeps only its last load states)
 K2_RID = "(rid LIKE 'scdeck:%' OR rid LIKE 'scdeck-in:%')"      # lines still carrying a number: head anchor, and the allows from outside
 ROLL_SQL = 'CREATE TABLE IF NOT EXISTS rollup (name VARCHAR PRIMARY KEY, upto DOUBLE)'
-ROLL = {'fw': ('fw_h', 'iface, action, dir, proto, src, dst, dport, rid', 'n, bytes', 'COUNT(*), SUM(len)'),
-        'eve': ('eve_h', 'type, src, dst, dport, host, sig, sev, action, cat, app, pol', 'n', 'COUNT(*)')}
+ROLL = {'fw': ('fw_h', 'site, iface, action, dir, proto, src, dst, dport, rid', 'n, bytes', 'COUNT(*), SUM(len)'),
+        'eve': ('eve_h', 'site, type, src, dst, dport, host, sig, sev, action, cat, app, pol', 'n', 'COUNT(*)')}
 
 
 def addresses(spec):
@@ -136,6 +144,9 @@ class Analyzer:
         from .feeder import Feeder
         self.feeder = Feeder()
         self.k2source = None                                       # main.py: () -> the firewall's rulemap answer (k2_relabel)
+        self.home, self.home_asked = self.read_home(self.dir), 0
+        self.open = {}                                             # connections of each firewall
+        self.maps, self.names, self.last = {}, {}, {}              # of each firewall: load states of its rules, their names, time of the last line
         import duckdb
         self.con = duckdb.connect(self.db_path)
         self.con.execute("SET threads = %d" % max(1, int(env.get('ANALYZER_THREADS', '2') or 2)))
@@ -164,15 +175,18 @@ class Analyzer:
             return False
         return any(a in n for n in self.allow)
 
-    def put(self, line, sender):
+    def put(self, line, sender, site=''):
         with self.lock:
             self.c['received'] += 1
             self.c['last'] = int(time.time())
-            if line[:2] == b'E ':
+            self.last[site] = self.c['last']
+            if line[:2] == b'E ' and not site:
                 self.c['last_eve'] = self.c['last']
             self.c['senders'][sender] = self.c['senders'].get(sender, 0) + 1
         try:
-            self.q.put_nowait(line)
+            if site and self.q.qsize() > QUEUE_MAX // 2:          # a flood from elsewhere leaves room for S.A.R.A.H.'s own firewall
+                raise queue.Full
+            self.q.put_nowait((site, line) if site else line)
         except queue.Full:
             with self.lock:
                 self.c['dropped_queue'] += 1
@@ -220,6 +234,80 @@ class Analyzer:
                 continue
             self.put(line.rstrip(b'\r\n'), ip)
 
+    def site(self, fid):
+        return '' if fid == self.home else fid
+
+    def take(self, f, fid, key, line, allowed):
+        """the lines of one firewall over its connection to the SC Manager, until it goes or allowed() says no. Every line brings id and key along, so a part of
+        a line (a message with a line break in it) is never taken for a line of its own"""
+        head = ('L %s %s ' % (fid, key)).encode()
+        with self.lock:
+            if self.open.get(fid, 0) >= LINES_MAX:
+                self.c['refused'] += 1
+                return
+            self.open[fid] = self.open.get(fid, 0) + 1
+            self.c['connections'] += 1
+        asked = time.monotonic()
+        try:
+            while line and not self.stop_ev.is_set():
+                if time.monotonic() - asked > ASK:
+                    if not allowed():
+                        return
+                    asked = time.monotonic()
+                if len(line) > LINE_MAX and not line.endswith(b'\n'):
+                    with self.lock:
+                        self.c['dropped_long'] += 1
+                    while line and not line.endswith(b'\n'):
+                        line = f.readline(LINE_MAX + 1)
+                elif line.startswith(head):
+                    self.put(line[len(head):].rstrip(b'\r\n'), fid, self.site(fid))
+                else:
+                    with self.lock:
+                        self.c['bad'] += 1
+                line = f.readline(LINE_MAX + 1)
+        finally:
+            with self.lock:
+                self.open[fid] -= 1
+                if not self.open[fid]:
+                    del self.open[fid]
+
+    def take_map(self, fid, m):
+        """the names of a firewall's rules and which number stood for which rule when: {rules, k2, now}. From somebody else's firewall, so every field is checked"""
+        m = m if isinstance(m, dict) else {}
+        R, K = m.get('rules') if isinstance(m.get('rules'), dict) else {}, m.get('k2') if isinstance(m.get('k2'), list) else []
+        word = lambda a, b, n: isinstance(a, str) and isinstance(b, str) and len(a) <= 64 and len(b) <= n      # noqa: E731
+        self.names[fid] = {a: re.sub(r'[\x00-\x1f\x7f]', ' ', b) for a, b in list(R.items())[:5000] if word(a, b, 200)}
+        self.maps[fid] = {'now': 0, 'k2': [{'t': x['t'], 'rules': {a: b for a, b in list(x['rules'].items())[:5000] if word(a, b, 64)}} for x in K[-60:]
+                          if isinstance(x, dict) and isinstance(x.get('t'), (int, float)) and isinstance(x.get('rules'), dict)]}
+
+    def map_now(self, fid, t):
+        """the firewall says at every report whether its map is still this one: lines up to then can be read with it, newer ones have to wait"""
+        if fid in self.maps and abs(t - time.time()) < 3600:
+            self.maps[fid]['now'] = t
+
+    @staticmethod
+    def read_home(d):
+        try:
+            with open(os.path.join(d, 'home'), encoding='ascii') as f:
+                v = f.read(20).strip()
+            return v if re.fullmatch(r'[0-9a-f]{12}', v) else None
+        except (OSError, UnicodeError):
+            return None
+
+    def set_home(self, fid):
+        """S.A.R.A.H.'s own firewall is connected here as well: one firewall, so its lines stay together"""
+        if not re.fullmatch(r'[0-9a-f]{12}', str(fid)) or fid == self.home:
+            return
+        self.home = fid
+        with open(os.path.join(self.dir, 'home.tmp'), 'w', encoding='ascii') as f:
+            f.write(fid)
+        os.replace(os.path.join(self.dir, 'home.tmp'), os.path.join(self.dir, 'home'))
+        with self.dblock:
+            for tb in TABLES:
+                self.con.execute("UPDATE %s SET site = '' WHERE site = ?" % tb, [fid])
+        with self.lock:
+            self.last[''] = max(self.last.get('', 0), self.last.pop(fid, 0))
+
     def start(self):
         threading.Thread(target=self.writer, daemon=True, name='analyzer-writer').start()
         if not self.port:
@@ -238,6 +326,15 @@ class Analyzer:
 
     # ------------------------------------------------------------ writing
     def flush(self, lines):
+        """lines: bytes (S.A.R.A.H.'s own firewall) or (id of the firewall, bytes)"""
+        by = {}
+        for x in lines:
+            site, raw = x if isinstance(x, tuple) else ('', x)
+            by.setdefault(self.site(site), []).append(raw)
+        for site, L in by.items():
+            self.store(site, L)
+
+    def store(self, site, lines):
         eve, sysrows, fwrows, own, bad = [], [], [], [], 0
         for raw in lines:
             if raw.startswith(b'E '):
@@ -256,9 +353,9 @@ class Analyzer:
                         t = time.time()
                     f = self.parse_fw(p[2]) if p[1] == 'filterlog' else None
                     if f:
-                        fwrows.append((t, f['rid'], f['iface'], f['action'], f['dir'], f['ipv'], f['proto'], f['src'], f['sport'], f['dst'], f['dport'], f['len'], f['rulenr'], p[2][:2000]))
+                        fwrows.append((t, f['rid'], f['iface'], f['action'], f['dir'], f['ipv'], f['proto'], f['src'], f['sport'], f['dst'], f['dport'], f['len'], f['rulenr'], p[2][:2000], site))
                     else:
-                        sysrows.append((t, p[1][:64], p[2][:4000]))
+                        sysrows.append((t, p[1][:64], p[2][:4000], site))
                 else:
                     bad += 1
             else:
@@ -271,8 +368,8 @@ class Analyzer:
                     f.write(b'\n'.join(eve) + b'\n')
                 before = self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0]
                 with self.late('eve'):
-                    self.con.execute(EVE_SQL, [path])
-                if self.feeder:
+                    self.con.execute(EVE_SQL, [site, path])
+                if self.feeder and not site:
                     try:
                         self.feeder.pick(self.con, path)               # what the DECK on the firewall needs (Analyzer mode)
                     except Exception:
@@ -283,16 +380,16 @@ class Analyzer:
                 os.remove(path)
             if own:
                 with self.late('eve'):
-                    n = self.insert('eve', proxylog.COLS, [[r.get(c) for c in proxylog.COLS] for r in own])
+                    n = self.insert('eve', (*proxylog.COLS, 'site'), [[*(r.get(c) for c in proxylog.COLS), site] for r in own])
                 written += n
                 bad += len(own) - n
             if sysrows:
-                n = self.insert('sys', None, sysrows)
+                n = self.insert('sys', ('t', 'program', 'msg', 'site'), sysrows)
                 written += n
                 bad += len(sysrows) - n
             if fwrows:
                 with self.late('fw'):
-                    n = self.insert('fw', None, fwrows)
+                    n = self.insert('fw', (*FW_COLS, 'site'), fwrows)
                 written += n
                 bad += len(fwrows) - n
         with self.lock:
@@ -351,7 +448,7 @@ class Analyzer:
                     log.exception("analyzer: batch not written")
                     with self.lock:
                         self.c['bad'] += len(lines)
-            if self.k2source and time.time() - last_k2 > K2_EVERY:
+            if time.time() - last_k2 > K2_EVERY:
                 last_k2 = time.time()
                 try:
                     self.k2_relabel()
@@ -371,12 +468,21 @@ class Analyzer:
         the firewall's answer or older than its oldest state keeps its number. Asks the firewall only while such lines wait."""
         now = now or time.time()
         with self.dblock:
-            n = self.con.execute("SELECT COUNT(*) FROM fw WHERE " + K2_RID + " AND t > ?", [now - K2_WINDOW]).fetchone()[0]
-        if not n:
-            return 0
-        return self.k2_apply(self.k2source() or {})
+            wait = {r[0] for r in self.con.execute("SELECT DISTINCT site FROM fw WHERE " + K2_RID + " AND t > ?", [now - K2_WINDOW]).fetchall()}
+            others = self.con.execute("SELECT COUNT(*) FROM (SELECT 1 FROM fw WHERE site <> '' LIMIT 1)").fetchone()[0]
+        done = 0
+        if self.k2source and ('' in wait or not self.home and others and now - self.home_asked > 600):      # it also says which of the connected ones it is
+            self.home_asked = now
+            m = self.k2source() or {}
+            if m.get('central') in self.maps or m.get('central') in self.last:
+                self.set_home(m['central'])
+            done += self.k2_apply(m)
+        for site in wait - {''}:
+            if self.maps.get(site):
+                done += self.k2_apply(self.maps[site], site)
+        return done
 
-    def k2_apply(self, m):
+    def k2_apply(self, m, site=''):
         """m = sarah.py rulemap: {'k2': [{'t', 'rules': {'scdeck:<n>': label}}], 'now': firewall time} -> rows rewritten"""
         sts = sorted((x for x in m.get('k2') or [] if isinstance(x, dict) and isinstance(x.get('t'), (int, float))), key=lambda x: x['t'])
         upto = float(m.get('now') or 0)
@@ -395,7 +501,7 @@ class Analyzer:
             self.con.executemany('INSERT INTO k2map VALUES (?, ?, ?, ?)', rows)
             for table, col, width in (('fw', 't', 0), ('fw_h', 'h', 3600)):          # an hour only when it lies in one state
                 done += self.con.execute('UPDATE %s SET rid = k2map.lab FROM k2map WHERE %s.rid = k2map.rid AND %s.%s >= k2map.lo '
-                                         'AND %s.%s + %d <= k2map.hi' % (table, table, table, col, table, col, width)).fetchone()[0]
+                                         'AND %s.%s + %d <= k2map.hi AND %s.site = ?' % (table, table, table, col, table, col, width, table), [site]).fetchone()[0]
             self.con.execute('DELETE FROM k2map')
         return done
 
@@ -426,17 +532,19 @@ class Analyzer:
             for tb in ('fw_h', 'eve_h'):
                 self.con.execute('DELETE FROM %s WHERE h < ?' % tb, [now - self.hourly_days * 86400])
             for tb in ('eve', 'sys', 'fw'):
-                self.con.execute('DELETE FROM %s WHERE t < ?' % tb, [now - self.days * 86400])
-            for _ in range(self.days):
-                if self.size() <= self.max_bytes:
+                self.con.execute('DELETE FROM %s WHERE t < ? OR t > ?' % tb, [now - self.days * 86400, now + 86400])      # from the future: a clock that is wrong
+            self.con.execute('CHECKPOINT')
+            for _ in range(self.days * 2):
+                if self.used() <= self.max_bytes:
                     break
-                oldest = self.con.execute('SELECT MIN(t) FROM (SELECT MIN(t) AS t FROM eve UNION ALL SELECT MIN(t) FROM sys UNION ALL SELECT MIN(t) FROM fw)').fetchone()[0]
-                if oldest is None:
+                r = self.con.execute('SELECT site, MIN(t) FROM (SELECT site, t FROM eve UNION ALL SELECT site, t FROM sys UNION ALL SELECT site, t FROM fw) '
+                                     'GROUP BY site ORDER BY COUNT(*) DESC LIMIT 1').fetchone()      # a firewall that sends very much does not push the others out
+                if r is None:
                     break
                 for tb in ('eve', 'sys', 'fw'):
-                    self.con.execute('DELETE FROM %s WHERE t < ?' % tb, [oldest + 86400])
+                    self.con.execute('DELETE FROM %s WHERE site = ? AND t < ?' % tb, [r[0], r[1] + 86400])
                 self.con.execute('CHECKPOINT')
-                if self.size() > self.max_bytes and self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0] == 0:
+                if self.used() > self.max_bytes and self.con.execute('SELECT COUNT(*) FROM eve').fetchone()[0] == 0:
                     break
             for tb in ('eve', 'fw'):                    # the full raw form only for the recent days: every view reads the columns
                 self.con.execute('UPDATE %s SET raw = NULL WHERE raw IS NOT NULL AND t < ?' % tb, [now - self.raw_days * 86400])
@@ -491,6 +599,8 @@ class Analyzer:
         for tb, cols in (('eve', PLAIN), ('eve_h', PLAIN[:2])):    # 1.9.0: rows of the proxy and nDPI; old rows stay without
             for c, typ in cols:
                 self.con.execute('ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s' % (tb, c, typ))
+        for tb in TABLES:                                            # 2.3: which firewall a line is from
+            self.con.execute("ALTER TABLE %s ADD COLUMN IF NOT EXISTS site VARCHAR DEFAULT ''" % tb)
         if new:
             self.con.execute('UPDATE eve SET %s WHERE raw IS NOT NULL' % ', '.join('%s = %s' % (c, e.replace('j->>', 'raw->>')) for c, _t, e in EXTRA))
         rows = self.con.execute("SELECT rowid, t, msg FROM sys WHERE program = 'filterlog'").fetchall()
@@ -500,14 +610,30 @@ class Analyzer:
             if f:
                 out.append((t, f['rid'], f['iface'], f['action'], f['dir'], f['ipv'], f['proto'], f['src'], f['sport'], f['dst'], f['dport'], f['len'], f['rulenr'], msg[:2000]))
         if out:
-            self.con.executemany('INSERT INTO fw VALUES (%s)' % ', '.join('?' * 14), out)
+            self.con.executemany('INSERT INTO fw (%s) VALUES (%s)' % (', '.join(FW_COLS), ', '.join('?' * 14)), out)
         if rows:
             self.con.execute("DELETE FROM sys WHERE program = 'filterlog'")
+
+    def used(self):
+        """what the rows take. The file is no measure for it: deleting makes it grow first, and freed blocks stay in it and are used again"""
+        d = self.con.execute('PRAGMA database_size')
+        d = dict(zip([x[0] for x in d.description], d.fetchone()))
+        return d['used_blocks'] * d['block_size'] + (os.path.getsize(self.db_path + '.wal') if os.path.exists(self.db_path + '.wal') else 0)
 
     def size(self):
         return sum(os.path.getsize(p) for p in (self.db_path, self.db_path + '.wal') if os.path.exists(p))
 
     # ------------------------------------------------------------ for the app
+    def sources(self):
+        """{site: time of the newest line}"""
+        with self.dblock:
+            d = dict(self.con.execute('SELECT site, MAX(t) FROM (SELECT site, t FROM eve UNION ALL SELECT site, t FROM sys UNION ALL SELECT site, t FROM fw) GROUP BY site').fetchall())
+        return {s: int(t or 0) for s, t in d.items()}
+
+    def cert_sha(self):
+        """SHA-256 of our own certificate (DER): a firewall that was set up by hand before sees by it that it sends to us already"""
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.cert_pem())).hexdigest() if self.cert else None
+
     def cert_pem(self):
         if not self.cert:
             return ''

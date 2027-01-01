@@ -89,21 +89,21 @@ class Store:
     def subs(self):
         return list(self._load().get('subs', []))
 
-    def add_sub(self, sub, ua=''):
+    def add_sub(self, sub, ua='', uid='owner'):
         ep = sub['endpoint']
 
         def f(d):
             lst = [s for s in d.get('subs', []) if s['sub']['endpoint'] != ep]
             sid = secrets.token_hex(6)
-            lst.append({'id': sid, 'sub': sub, 'ua': ua[:120], 't': int(time.time())})
+            lst.append({'id': sid, 'sub': sub, 'ua': ua[:120], 'uid': uid, 't': int(time.time())})
             d['subs'] = lst[-20:]
             return sid
         return self._update(f)
 
-    def remove_sub(self, endpoint=None, sid=None):
+    def remove_sub(self, endpoint=None, sid=None, uid=None):
         def f(d):
             before = len(d.get('subs', []))
-            d['subs'] = [s for s in d.get('subs', []) if not ((endpoint and s['sub']['endpoint'] == endpoint) or (sid and s['id'] == sid))]
+            d['subs'] = [s for s in d.get('subs', []) if not ((endpoint and s['sub']['endpoint'] == endpoint) or (sid and s['id'] == sid) or (uid and s.get('uid', 'owner') == uid))]
             return before - len(d['subs'])
         return self._update(f)
 

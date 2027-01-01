@@ -211,7 +211,7 @@ def test_a_burst_goes_in_as_one_batch_and_unchanged(an, monkeypatch):
     assert q("SELECT app FROM eve WHERE sport = 9999") == [('xy?z',)]
     assert q("SELECT COUNT(*), COUNT(DISTINCT sport), MIN(src), MAX(dport) FROM fw") == [(4000, 4000, '10.0.0.1', 443)]
     assert abs(q("SELECT MAX(t) FROM fw")[0][0] - now) < 1.1
-    assert [r[-1] for r in q("SELECT * FROM sys")] == ['M\u00fcller "x" \\n']
+    assert [r[0] for r in q('SELECT msg FROM sys')] == ['M\u00fcller "x" \\n']
     assert an.c['bad'] == 0 and an.c['written'] == 8002
 
 

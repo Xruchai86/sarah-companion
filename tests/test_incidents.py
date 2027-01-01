@@ -75,4 +75,4 @@ def test_a_push_about_an_incident_opens_the_incidents():
 
 def test_the_app_has_the_view():
     js = open(__file__.rsplit('/tests/', 1)[0] + '/app/static/app.js', encoding='utf-8').read()
-    assert '["incidents", "Vorfälle"]' in js and '"/api/incident/case"' in js and '"/api/incident/handover"' in js
+    assert 'loadIncidents()' in js and '"/api/incident/case"' in js and '"/api/incident/handover"' in js

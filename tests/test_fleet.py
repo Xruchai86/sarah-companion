@@ -42,6 +42,13 @@ def pair(f, c, key='K' * 40, nf='a1' * 16, right='view'):
     return number(c['f'], c['c'], sha(key), a['n'], nf), b['id']
 
 
+def coupled(f, name='Büro Süd'):
+    fid, c = new(f, name)
+    pair(f, c)
+    f.confirm(fid, True)
+    return fid, 'K' * 40
+
+
 def one(f, fid):
     return next(x for x in f.public() if x['id'] == fid)
 
@@ -53,7 +60,7 @@ def test_coupling_shows_the_same_number_and_reports_count_only_after_the_owner_s
     rep = {'id': fid, 'key': 'K' * 40, 'report': {'host': 'fw', 'devices': 4}}
     assert fl.call('/report', rep)[0] == 202 and not one(fl, fid)['report'].get('host'), 'nothing is taken before the numbers were compared'
     fl.confirm(fid, True)
-    assert fl.call('/report', rep) == (200, {'state': 'active', 'name': 'Büro Süd'})
+    assert fl.call('/report', rep) == (200, {'state': 'active', 'name': 'Büro Süd', 'line': True})
     e = one(fl, fid)
     assert e['report']['devices'] == 4 and not e['silent'] and e['number'] is None
     fl.c.t += 301
@@ -236,3 +243,59 @@ def test_the_app_side(cli):
 def test_without_login_nothing(ctx):
     app, c, fw = ctx
     assert c.get('/api/fleet').status_code == 401 and post(c, '/api/fleet/add').status_code == 401
+
+
+# ---------------------------------------------------------------- the open call
+def test_the_open_call_is_answered_when_there_is_something(fl, hub):
+    import threading, time
+    from app.rollout import Rollout
+    ro = Rollout(fl)
+    fid, key = coupled(fl)
+    me = {'id': fid, 'key': key}
+    assert ask(hub, '/wait', dict(me, key='x' * 64))[0] == 410 and ask(hub, '/wait', 'x')[0] == 410 and not fl.bells
+    fl.hold = 0.2
+    assert ask(hub, '/wait', me) == (200, {'go': False}) and not fl.bells, 'nothing to tell: it ends by itself'
+    fl.hold, got = 4, []
+
+    def wait():
+        t = threading.Thread(target=lambda: got.append((ask(hub, '/wait', me), time.time())))
+        t.start()
+        end = time.time() + 3
+        while fid not in fl.bells and time.time() < end:
+            time.sleep(0.01)
+        assert fl.public()[0]['live'] is True
+        return t
+    t = wait()
+    ro.d['areas']['own'] = {'draft': {}, 'goal': {}, 'hist': [], 'round': {'id': 'a', 'fw': {fid: {'s': 'check'}}}}
+    t0 = time.time()
+    ro.save()
+    t.join(3)
+    assert got[0][0] == (200, {'go': True}) and got[0][1] - t0 < 1
+    assert ask(hub, '/wait', me) == (200, {'go': True}), 'it has not fetched it yet: at once again'
+    ro.d['areas'] = {}
+    t = wait()
+    b = fl.bells[fid]
+    t2 = threading.Thread(target=lambda: got.append((ask(hub, '/wait', me), 0)))
+    t2.start()
+    t.join(3)
+    assert got[1][0] == (200, {'go': False}) and fl.bells[fid] is not b, 'a new call ends the old one'
+    fl.remove(fid)
+    t2.join(3)
+    assert got[2][0] == (200, {'go': True}) and ask(hub, '/wait', me)[0] == 410, 'removed: it learns it at once'
+
+
+def test_waiting_calls_take_no_place_from_the_others(fl, hub):
+    import threading, time
+    fl.hold = 6
+    ids = [coupled(fl, 'F%d' % i) for i in range(40)]
+    T = [threading.Thread(target=lambda x=x: ask(hub, '/wait', {'id': x[0], 'key': x[1]}), daemon=True) for x in ids]
+    for t in T:
+        t.start()
+        time.sleep(0.02)
+    end = time.time() + 5
+    while len(fl.bells) < 40 and time.time() < end:
+        time.sleep(0.02)
+    assert len(fl.bells) == 40, 'more than the 32 places of the port'
+    assert ask(hub, '/pair', {'cid': 'x'})[0] == 403, 'and the port still answers'
+    for i in list(fl.bells):
+        fl.ring(i)

@@ -48,8 +48,14 @@
     raf = requestAnimationFrame(frame);
     return api;
   }
+  /* Entwurf unslop: jede Ansicht gibt der ruhigen Kugel ihre eigene Farbe (h Farbton, s Sättigung, l Helligkeit, k Farbspreizung) */
+  var LOOK = { passage: { h: 194, s: 100, l: 62, k: 0.7 }, wasserlinie: { h: 166, s: 58, l: 74, k: 0.45 }, signal: { h: 54, s: 100, l: 52, k: 0 } };
+  function tone(c, name) {
+    var L = global.document && LOOK[document.body.dataset.look]; if (!L) return c;
+    var r = Object.assign({ k: L.k }, c); if (name === "calm") { r.h = L.h; r.s = L.s; r.l = L.l; } return r;
+  }
   function col(c, a, dl) { return "hsla(" + c.h.toFixed(0) + "," + c.s.toFixed(0) + "%," + Math.min(96, c.l + (dl || 0)).toFixed(0) + "%," + Math.max(0, a).toFixed(3) + ")"; }
-  function colH(c, dh, a, dl) { return "hsla(" + ((c.h + dh + 360) % 360).toFixed(0) + "," + c.s.toFixed(0) + "%," + Math.min(96, c.l + (dl || 0)).toFixed(0) + "%," + Math.max(0, a).toFixed(3) + ")"; }
+  function colH(c, dh, a, dl) { return "hsla(" + ((c.h + dh * (c.k == null ? 1 : c.k) + 360) % 360).toFixed(0) + "," + c.s.toFixed(0) + "%," + Math.min(96, c.l + (dl || 0)).toFixed(0) + "%," + Math.max(0, a).toFixed(3) + ")"; }
 
   /* ================================================================ CORE */
   function SarahCore(canvas, opts) {
@@ -65,7 +71,8 @@
     }
     var feedAcc = 0, proj = [];
     return base(canvas, opts, function (ctx, W, H, t, dt, c, name, api) {
-      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * (mini ? 0.3 : 0.215) * c.size, shake = name === "alert" ? 1.4 : 0;
+      c = tone(c, name); var M = mini ? [] : SarahCore.marks || [];
+      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * (mini ? 0.3 : M.length ? 0.2 : 0.215) * c.size, shake = name === "alert" ? 1.4 : 0;
       if (shake) { cx += (Math.random() - 0.5) * shake; cy += (Math.random() - 0.5) * shake; }
       var ay = t * c.rot, ax = 0.42 + Math.sin(t * 0.23) * 0.12, cyr = Math.cos(ay), syr = Math.sin(ay), cxr = Math.cos(ax), sxr = Math.sin(ax);
       ctx.globalCompositeOperation = "lighter";
@@ -94,6 +101,17 @@
           ctx.rotate(t * rr[1] * (0.4 + c.rot)); ctx.strokeStyle = colH(c, k * 40, rr[3] * c.hud); ctx.lineWidth = 2.2 - k * 0.8; ctx.setLineDash([rr[2], 30, 12, 30]); ctx.beginPath(); ctx.arc(0, 0, R * rr[0], 0, TAU); ctx.stroke();
         });
         ctx.setLineDash([]); ctx.restore();
+      }
+      /* die Firewalls als feste Punkte auf dem äußeren Ring, mit Namen */
+      if (M.length) {
+        var RM = Math.min(W, H) * 0.404; ctx.save(); ctx.globalCompositeOperation = "source-over"; ctx.font = "600 15px " + (SarahCore.font || "sans-serif"); ctx.textBaseline = "middle";
+        M.forEach(function (m, k) {
+          var a = -Math.PI * 3 / 4 + k * TAU / Math.max(4, M.length), x = cx + Math.cos(a) * RM, y = cy + Math.sin(a) * RM, right = Math.cos(a) >= 0;
+          ctx.fillStyle = m.c; ctx.beginPath(); ctx.arc(x, y, m.hot ? 7 : 5, 0, TAU); ctx.fill();
+          if (m.hot) { ctx.strokeStyle = m.c; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1; }
+          ctx.fillStyle = m.hot ? "#fff" : "#d5e4ee"; ctx.textAlign = right ? "right" : "left"; ctx.fillText(m.n, right ? W - 14 : 14, y + (Math.sin(a) < 0 ? -22 : 22), W * 0.42);
+        });
+        ctx.restore();
       }
       /* orbit rings with comets */
       [[1.5, 0.35, 0.5, 0.6, 0], [1.34, 0.28, -0.9, -0.8, 60], [1.62, 0.22, 1.5, 0.45, -50]].slice(0, mini ? 1 : 3).forEach(function (o) {
